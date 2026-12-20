@@ -1,0 +1,180 @@
+# Veyra 0.0.1 language reference
+
+This document specifies the implemented subset. Veyra source is UTF-8 text;
+identifiers use ASCII letters, digits, and underscores and cannot start with a
+digit. `//` comments run to the end of the line. Definitions appear in order.
+There are no imports. Keywords and scalar type names cannot be identifiers;
+`get` is reserved for checked indexing; `print` and `unit` are also reserved.
+
+## Types and declarations
+
+- `u8`: integers from 0 through 255.
+- `u32`: integers from 0 through 4,294,967,295.
+- `bool`: `true` or `false`.
+- `[u8; N]`: a buffer of N bytes, with literal N from 1 through 256.
+- `fn(T, ...)->R`: a function value type. Functions can take or return function
+  values, but there are no anonymous functions, closures, or recursive types.
+
+A function is `fn name(parameter: Type, ...) -> Type { body }`.
+A proof is `proof name(parameter: Type, ...) { boolean_body }`.
+Parameter lists can be empty. All function signatures are explicit; expressions
+and `let` bindings are inferred. There are no implicit numeric conversions.
+
+Each definition may use only earlier ordinary functions and its parameters.
+Proof names are not executable values or assumptions available to other proofs.
+Duplicate definitions, duplicate parameters, and local shadowing of visible names
+are rejected. Functions cannot refer to themselves or later definitions. This
+rules out ordinary recursion; the language has no loop constructs.
+
+`run` and `build` accept either `fn main() -> u32` or the output-only
+`fn main() -> unit { print("literal") }`. A numeric main's value is printed as a
+decimal line; successful execution exits with status 0 regardless of that value.
+An output-only main prints only its literal's UTF-8 bytes, with no added newline.
+`check` can check files without a `main` function and never executes output.
+
+`unit` is an entry-point result marker only: it cannot be used in parameters,
+function value types, buffers, or ordinary function results. Output main cannot
+have parameters, bindings, conditional branches, or a computed message. Its
+entire body must be a single `print` call with one double-quoted string literal.
+Parentheses around that call are harmless. Strings use JSON escapes (including
+`\n`, `\"`, `\\`, and Unicode escapes); invalid escapes, raw newlines, and
+unpaired Unicode surrogates are rejected. A literal is not a general expression
+and cannot be stored, returned, or passed to another function. Embedded NUL bytes
+are supported and printed rather than terminating the message.
+
+Only output main is allowed this effect. Ordinary functions and proofs reject
+`print`, even in unreachable branches. Output main is excluded from the callable
+type environment, so neither direct nor higher-order calls can introduce output
+into proofs or pure functions. This is a restricted entry-point rule, not a
+general effect system. Proof checking and native source emission do not execute
+the print. Freestanding objects reject output-only main rather than discarding it.
+
+## Expressions
+
+```text
+body       := ("let" name "=" expression ";")* expression
+expression := literal | name | call | byte-buffer | "!" expression
+            | expression binary-operator expression
+            | "(" expression ")"
+            | "if" expression "{" body "}" "else" "{" body "}"
+call       := expression "(" arguments? ")"
+byte-buffer := "[" expression ("," expression)* "]"
+```
+
+This grammar is a summary; precedence is defined below. Bindings are immutable
+and scoped to the current body. A body's final expression supplies its value;
+there is no trailing semicolon or explicit `return`. `let` bindings may appear
+only at the start of a function or conditional branch body. Both conditional
+branches must have the same type and the condition must have type `bool`.
+
+Decimal integer literals have a `u8` or `u32` suffix. An omitted suffix means
+`u32`, with no contextual coercion. Out-of-range literals are errors; negative
+literals and unary minus are unsupported. Buffers must contain 1–256 expressions
+of type `u8`; all elements are evaluated when the buffer is constructed.
+
+Operators from lowest to highest precedence:
+
+| Operators | Operands / result |
+| --- | --- |
+| `\|\|` | bool / bool |
+| `&&` | bool / bool |
+| `==`, `!=` | same scalar type / bool |
+| `<`, `>`, `<=`, `>=` | same unsigned integer type / bool |
+| `+`, `-` | same unsigned integer type / same type |
+| `*`, `/`, `%` | same unsigned integer type / same type |
+| unary `!` | bool / bool |
+| function call | signature-checked arguments / result type |
+
+Binary operators associate left to right. Evaluation is strict, left to right,
+including function arguments and buffer elements. `&&` and `||` short-circuit;
+`if` evaluates only the selected branch. A skipped expression is still typechecked.
+
+Arithmetic `+`, `-`, and `*` wraps modulo 2^8 or 2^32 at every operation. Division
+uses unsigned integer quotient; remainder follows it. Division or remainder by
+zero is a runtime error, not an arbitrary result. There is no implicit conversion
+from a boolean to an integer in source.
+
+`get(buffer, index)` requires a byte buffer and a `u32` index and returns `u8`.
+An index at least the buffer length fails with a runtime error. It never wraps
+into the valid index range. There are no references, mutable aliases, or manual
+deallocation operations in this subset. All buffer reads remain checked even if
+a proof mentions them; no proof-based check elimination is performed.
+
+## Finite proof checking
+
+Proof parameters must be `bool` or `u8`. Their domains are the complete scalar
+domains; there is no sampling, domain truncation, user axiom, admission, solver,
+or unchecked proof term. With no parameters, the proposition is checked once.
+A proof with more than 65,536 input tuples is rejected before enumeration.
+
+The checker evaluates the boolean body for every tuple, using the same typed AST
+and function definitions as the interpreter. Every case must return true without
+a trap. A counterexample includes parameter values. Boolean parameters may be
+printed as 0 or 1 in diagnostics; they denote false and true.
+
+Every tuple has a budget of 1,000,000 expression evaluation steps, counting called
+function bodies. A budget failure is an error, never successful verification.
+Source nesting, expression chains and per-body bindings have explicit limits
+(256); typechecking and evaluation depth are limited to 768. Exceeding these
+limits is an error, never a verification result. Host resource exhaustion can
+also prevent completion. Budgets are an implementation safeguard, not a theorem
+about complexity or termination.
+
+Proof declarations are checked afresh before `check`, `run`, `eval`, `emit-rust`,
+`object`, and `build`.
+There is no proof cache to become stale. Proof declarations are absent from the
+emitted Rust, object and executable. They cannot justify arbitrary statements or be used
+as runtime data. A successfully checked proposition establishes only that exact
+finite proposition under the language's wrapping and trapping semantics. It does
+not establish all properties of every function it calls or correctness of `main`.
+
+`check` prints the compiler version, case counts, claim scope, and trust boundary.
+There is no independent proof kernel or portable proof certificate. Record the
+source revision and `rustc --version` when reproducing a build; no cache or digest
+substitutes for fresh checking.
+
+## Native representation and errors
+
+The native backend emits Rust, compiled by rustc. Scalars map to Rust u8/u32/bool;
+buffers are repr(C), Copy structs containing `[u8; N]`. Payload is N bytes with
+byte alignment on the tested host. Function values are `extern "C" fn` pointers
+with no captured environment. Exported pure functions are named
+`vy_fn_<source_name>` and use C calling conventions (no C implementation is used).
+There is no stable cross-version ABI or language-level FFI guarantee. Buffers
+are copied by value; copying may require memory helpers on some targets.
+
+Arithmetic uses explicit wrapping operations. Temporaries preserve source
+evaluation order. Divisors and indices are checked even when proofs are present;
+checks are never removed based on an unchecked claim. Native byte reads use
+`get_unchecked` only immediately after validating the immutable index against
+the exact array length. This small unsafe backend operation is part of the
+trusted compiler, not exposed as language syntax.
+
+Hosted `build` generates a native executable with Rust std. `run` compiles then
+executes it. Hosted traps exit with status 1 and source line/column on stderr.
+The output-only main writes its literal's exact UTF-8 bytes and flushes stdout;
+numeric main prints its decimal result and newline. Pure functions/proofs do
+not perform I/O. No explicit heap allocation is generated in pure function bodies;
+host library behavior, optimizer choices and stack usage are outside that claim.
+
+`eval` is an optional reference path implemented in Rust using u64 scalars masked
+to their source widths, buffer vectors and function-definition indices. It uses
+hosted allocation and the step limit. Native executables do not depend on this
+evaluator and do not use its step budget.
+
+`object` emits a no_std library object without hosted startup/output. It permits
+pure libraries with no main and requires an external non-returning
+`veyra_trap(line: u32, column: u32)` for failed safety checks. See
+`docs/freestanding.md` for the embedding contract, tested Linux/x86_64 integration,
+and possible memory/compiler helper dependencies. No mandatory hosted runtime
+is imposed on this mode; kernel readiness is not claimed.
+
+The supported target is the installed rustc host. There is no cross-compilation
+interface. Native compiler correctness and agreement with the reference
+evaluator are tested, not proved. Neither path promises constant time or bounded
+stack use.
+Malformed input and ordinary errors produce a nonzero CLI status and a filename;
+frontend diagnostics include a source caret and help. Native traps report the
+operation and Veyra line/column; the object trap ABI passes only line/column.
+This tool is a development
+prototype, not a sandbox for hostile source or denial-of-service protection.

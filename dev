@@ -1,0 +1,11 @@
+#!/bin/sh
+# Local toolchain activation only for this command; never source shell profiles.
+set -eu
+export RUSTUP_AUTO_INSTALL=0
+if [ -x /workspace/.veyra-tools/cargo/bin/cargo ]; then
+    export RUSTUP_HOME=/workspace/.veyra-tools/rustup
+    export CARGO_HOME=/workspace/.veyra-tools/cargo
+    PATH="$CARGO_HOME/bin:$PATH"
+    export PATH
+fi
+exec cargo "$@"

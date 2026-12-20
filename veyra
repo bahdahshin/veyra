@@ -1,0 +1,19 @@
+#!/bin/sh
+# Launch the native compiler using local Rust tools, without changing profiles.
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export RUSTUP_AUTO_INSTALL=0
+if [ -x /workspace/.veyra-tools/cargo/bin/rustc ]; then
+    export RUSTUP_HOME=/workspace/.veyra-tools/rustup
+    export CARGO_HOME=/workspace/.veyra-tools/cargo
+    PATH="$CARGO_HOME/bin:$PATH"
+    export PATH
+fi
+if [ -x "$root/target/release/veyra" ]; then
+    exec "$root/target/release/veyra" "$@"
+fi
+if [ -x "$root/target/debug/veyra" ]; then
+    exec "$root/target/debug/veyra" "$@"
+fi
+printf '%s\n' 'Veyra is not built. From the repository root run: ./dev build --offline' >&2
+exit 1

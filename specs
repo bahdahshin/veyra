@@ -1,0 +1,182 @@
+# Veyra requirements draft
+
+Status: early-stage proposal for discussion. This document records goals and
+candidate requirements; it does not describe implemented capabilities. Only the
+goals below are user-stated. Proposed requirements need review, and open choices
+remain undecided. No language syntax is specified here.
+
+## 1. Stated goals
+
+- G1: Veyra is a new programming language.
+- G2: Provide low-level programming capabilities like Rust.
+- G3: Provide proof-oriented capabilities like Lean.
+- G4: Provide functional programming elements like Haskell.
+- G5: Combine Rust-like low-level programming, Lean-like formal reasoning, and
+  Haskell-like functional programming in one language: the best of all three worlds.
+
+These goals express a direction, not a commitment to reproduce every Rust, Lean,
+or Haskell feature, support their source code, or reuse their implementations.
+No particular Haskell feature is mandatory solely because of G4; concrete
+functional programming mechanisms below are proposals or open choices.
+
+### Additional stated direction and implementation constraints
+
+- Veyra should compile to native code and establish supported correctness claims
+  through deterministic compile-time checks, without relying on an LLM's judgment.
+- Long-term systems goals include kernel use. Avoid a mandatory hosted runtime;
+  provide a freestanding/object-code path where feasible. Kernel readiness and
+  complete correctness require evidence and must not be assumed.
+- The current compiler is to be implemented in Rust, with no Python or C++
+  compiler/runtime dependency. The user authorized official workspace-local Rust
+  installation without shell-profile or permanent system-setting changes.
+
+These are user-stated directions/constraints. They do not make every proposed
+requirement below mandatory or establish that the initial implementation has
+general kernel, ownership, or theorem-proving capabilities. See docs/design.md
+for the implemented subset and evidence.
+
+## 2. Proposed requirements
+
+All requirements in this section are proposals derived from G2-G5, not settled
+design decisions. Acceptance criteria describe future validation work.
+
+### P1. Explicit systems semantics
+
+Specify integer widths, overflow, alignment, layout guarantees, pointer validity,
+allocation, deallocation, and observable effects. Programmers should be able to
+reason about resource use and interactions with the machine.
+
+Acceptance: the specification defines these behaviors for the initial target,
+and executable examples test boundary cases against those definitions.
+
+### P2. Memory safety with a controlled low-level escape hatch
+
+Provide a safe programming subset that prevents invalid memory access and use
+after free. Any operations outside its guarantees should require an explicit
+boundary with documented obligations. Ownership and borrowing are candidates,
+not selected mechanisms.
+
+Acceptance: representative valid programs are accepted; invalid lifetime,
+aliasing, and deallocation examples are rejected or require an explicit boundary.
+Document which guarantees hold inside and across that boundary.
+
+### P3. Predictable runtime costs
+
+Make allocation, runtime checks, and other material costs identifiable. Propose
+support for programs without a mandatory tracing garbage collector. Claims of
+zero overhead must be limited to named abstractions and measured workloads.
+
+Acceptance: small systems examples expose their allocations and checks, with
+documented generated-code or measurement evidence for specific cost claims.
+For selected functional abstractions, also account for captured values, copying,
+sharing, and any deferred computation rather than assuming these are free.
+
+### P4. Machine-checked specifications and proofs
+
+Allow programs to express propositions and supply evidence that a checker
+validates. Candidate uses include function preconditions, postconditions, and
+data structure invariants. Proofs should apply to the same program definitions
+that are compiled, with any modeling gap explicitly described.
+
+Acceptance: prove a small pure function's stated property, reject an invalid
+proof, and invalidate dependent evidence when the relevant definition changes.
+
+### P5. A defined trust boundary
+
+Document the logic, proof checker, permitted axioms, and other trusted components.
+Expose admitted statements and external assumptions in verification results.
+Automation should produce checkable evidence or be identified as trusted.
+
+Acceptance: users can inspect a verified result's assumptions and distinguish a
+completed proof from an admission, a runtime check, or a test result. State
+separately whether compiler correctness is assumed or verified.
+
+### P6. Sound interaction between proofs and execution
+
+Define how proofs relate to mutation, aliasing, machine arithmetic, effects,
+failure, and nontermination. Arbitrary nonterminating computations must not
+silently serve as evidence of a proposition. Proof-only constructs should be
+erasable without changing specified runtime behavior; runtime-relevant evidence
+must have explicit semantics and costs.
+
+Acceptance: examples distinguish partial correctness from termination, model
+overflow accurately, and show which values survive compilation. Unsupported
+reasoning about effects is rejected or clearly excluded from the claim.
+For selected functional constructs, specify evaluation order and how purity or
+effects are tracked; examples must respect these rules when reasoning about
+equivalence, termination, and interaction with mutable state.
+
+### P7. Incremental verification and useful diagnostics
+
+Support ordinary systems development alongside explicitly verified components.
+Report the scope of each verification claim, remaining obligations, assumptions,
+and failures. Unfinished proofs must not receive a verified status.
+
+Acceptance: a project can distinguish compiled but unverified code from checked
+components, and diagnostics identify an unmet obligation and its source.
+
+### P8. Reproducible validation
+
+Provide a documented way to check a project and build an executable for at least
+one initial target. Record toolchain and dependency versions relevant to proof
+and build results.
+
+Acceptance: a small example can be checked and built repeatedly with the same
+inputs; altered invalid evidence causes checking to fail. Bit-for-bit binary
+reproducibility is a separate possible requirement.
+
+### P9. Functional composition within systems programs
+
+Provide a coherent way to express functional computations and compose them with
+low-level code and proof-bearing definitions in the same language. Candidate
+mechanisms include first-class and higher-order functions, immutable data,
+algebraic data types, and pattern matching. This list is illustrative; none is
+individually a user-stated requirement. Select a small set after evaluating its
+fit with memory safety, predictable resource use, and formal reasoning.
+
+Acceptance: using the selected mechanisms, demonstrate a composed computation,
+check a stated property of its pure portion, and use it from a small systems
+example. Explain effects, ownership or lifetime rules, and allocation behavior
+at the boundary. Include a rejected misuse that exercises the selected rules.
+This proposal does not require laziness, monads, type classes, or Haskell syntax.
+
+## 3. Open design choices
+
+| Choice | Alternatives and tradeoffs to resolve |
+| --- | --- |
+| Integration within one language | Veyra combines systems programming, proofs, and functional programming in one language. Alternatives include a shared core, a dedicated proof layer over functional and systems constructs, or distinct computational and logical fragments with defined interaction; no source compatibility is currently promised. |
+| Functional programming mechanisms | Choose which forms of function composition and data modeling to support; higher-order functions, immutable data, algebraic data types, and pattern matching are candidates, not mandatory Haskell features. |
+| Evaluation and purity | Strict, lazy, or explicitly deferred evaluation; unrestricted effects, a tracked effect discipline, or a pure subset. Weigh reasoning benefits against evaluation predictability, allocation, and interaction with mutation. Haskell's defaults are not assumed. |
+| Functional abstraction and reuse | Decide whether polymorphism, type classes, monadic interfaces, or other mechanisms are useful; assess inference, proof obligations, ownership of captured values, and runtime costs without requiring Haskell compatibility. |
+| Type and logic foundations | Dependent types, refinements, contracts, or a combination; balance expressiveness, soundness, inference, and implementation scope. |
+| Memory model | Ownership and borrowing, permission-based reasoning, or another discipline; define how proofs interact with mutable memory and aliasing. |
+| Verification scope | Optional proofs, mandatory safety obligations, or verification profiles; decide what an ordinary build must establish. |
+| Termination and effects | A total logical core with a separate effectful layer, or another disciplined separation; decide how recursive and effectful programs are reasoned about. |
+| Proof experience | Explicit proof terms, interactive tactics, automated solvers, or a mixture; weigh usability, predictability, and trusted components. |
+| Runtime representation | Decide layout controls, erased versus retained evidence, generic specialization, and runtime checks; low-level representation can constrain dependent data. |
+| Unsafe and foreign interfaces | Decide whether to include raw pointers and a C interface initially, and how contracts on external code are represented as assumptions. |
+| Failure and concurrency | Decide panic/error behavior, unwinding, threads, atomics, and data-race guarantees; none are implied by the initial scope. |
+| Toolchain and targets | Choose an initial operating system, architecture, compiler backend, and supported development tools. |
+| Performance and proof budgets | Select representative workloads and measurable targets; proof checking and automation can substantially increase development time. |
+
+## 4. Proposed first milestone
+
+Use a deliberately small subset to evaluate the combined goals before expanding
+the language. The following is a suggested milestone, not an implementation plan
+or a delivery commitment:
+
+1. Write down the semantics and trust model for a small typed core, machine
+   integers, functions, and one chosen memory discipline.
+2. Demonstrate a compiled low-level example with explicit resource behavior.
+3. Demonstrate a checked property of a pure function, then a small bounded-buffer
+   example whose memory operations respect a stated invariant.
+4. Use a selected functional composition mechanism in the same example, explain
+   its effects and resource use, and check a property of its pure computation.
+5. Include negative examples for invalid memory use and invalid proofs, and
+   report all assumptions and the limits of the verification claim.
+
+Full Rust, Lean, or Haskell compatibility, a large standard library, multiple targets,
+advanced concurrency, self-hosting, and a verified compiler are outside this
+proposed first milestone. They remain possible future decisions, not rejected
+long-term goals. Syntax, installation, packaging, licensing, and release dates
+are not specified by this draft.

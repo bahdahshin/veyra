@@ -1,0 +1,249 @@
+use std::env;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::sync::atomic::{AtomicU64, Ordering};
+use veyra::{
+    backend::{self, Mode},
+    Program, VERSION,
+};
+
+fn usage() -> String {
+    "Veyra 0.0.1\nUsage: veyra --version\n       veyra check FILE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nAll commands typecheck and verify every proof before output.\nobject emits no_std native code; supply veyra_trap when embedding.\n".into()
+}
+static NEXT: AtomicU64 = AtomicU64::new(0);
+struct Temporary(PathBuf);
+impl Temporary {
+    fn new() -> std::io::Result<Self> {
+        for _ in 0..100 {
+            let p = env::temp_dir().join(format!(
+                "veyra-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match fs::create_dir(&p) {
+                Ok(()) => return Ok(Self(p)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "unable to create temporary directory",
+        ))
+    }
+}
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+fn compiler() -> std::ffi::OsString {
+    env::var_os("VEYRA_RUSTC").unwrap_or_else(|| "rustc".into())
+}
+fn compile(code: &str, object: bool, output: &Path) -> Result<(), String> {
+    let temp = Temporary::new().map_err(|e| e.to_string())?;
+    let input = temp.0.join("program.rs");
+    fs::write(&input, code).map_err(|e| e.to_string())?;
+    let built = temp.0.join(if object { "program.o" } else { "program" });
+    let mut command = Command::new(compiler());
+    command.args([
+        "--edition=2021",
+        "--crate-name=veyra_program",
+        "-C",
+        "opt-level=2",
+        "-C",
+        "panic=abort",
+        "-C",
+        "overflow-checks=off",
+        "-C",
+        "debug-assertions=off",
+    ]);
+    if object {
+        command.args([
+            "--crate-type=lib",
+            "--emit=obj",
+            "-C",
+            "relocation-model=static",
+            "-C",
+            "no-redzone=yes",
+        ]);
+    }
+    let result=command.arg(&input).arg("-o").arg(&built).output().map_err(|e|format!("required Rust compiler unavailable: {e}\nhelp: put rustc on PATH or set VEYRA_RUSTC to its executable; no install is attempted"))?;
+    if !result.status.success() {
+        return Err(format!(
+            "native code generation failed (not a successful verification result):\n{}",
+            String::from_utf8_lossy(&result.stderr)
+        ));
+    }
+    // Publish only a successful build, staging in the output directory for atomic rename.
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let stage = parent.join(format!(
+        ".veyra-output-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let publish = (|| -> std::io::Result<()> {
+        let mut f = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&stage)?;
+        f.write_all(&fs::read(&built)?)?;
+        fs::set_permissions(&stage, fs::metadata(&built)?.permissions())?;
+        fs::rename(&stage, output)
+    })();
+    if let Err(e) = publish {
+        let _ = fs::remove_file(&stage);
+        return Err(format!("cannot publish output: {e}"));
+    }
+    Ok(())
+}
+fn same_file(input: &Path, output: &Path) -> bool {
+    if let (Ok(a), Ok(b)) = (fs::canonicalize(input), fs::canonicalize(output)) {
+        if a == b {
+            return true;
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(a), Ok(b)) = (fs::metadata(input), fs::metadata(output)) {
+            if a.dev() == b.dev() && a.ino() == b.ino() {
+                return true;
+            }
+        }
+    }
+    false
+}
+fn run() -> Result<u8, String> {
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    if args == ["--version"] {
+        println!("Veyra {VERSION}");
+        return Ok(0);
+    }
+    if args.is_empty() || args == ["--help"] || args == ["-h"] {
+        print!("{}", usage());
+        return Ok(0);
+    }
+    if args.len() < 2 {
+        return Err(usage());
+    }
+    let command = &args[0];
+    let source_path = Path::new(&args[1]);
+    let mut output = None;
+    let mut free = false;
+    let mut i = 2;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-o" | "--output" if i + 1 < args.len() => {
+                if output.is_some() {
+                    return Err("output supplied twice".into());
+                }
+                output = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--freestanding" => {
+                free = true;
+                i += 1;
+            }
+            _ => {
+                return Err(format!(
+                    "unknown or incomplete option '{}'\n{}",
+                    args[i],
+                    usage()
+                ))
+            }
+        }
+    }
+    if !matches!(
+        command.as_str(),
+        "check" | "run" | "eval" | "build" | "object" | "emit-rust"
+    ) {
+        return Err(usage());
+    }
+    let needs_output = matches!(command.as_str(), "build" | "object" | "emit-rust");
+    if needs_output != output.is_some() || free && command != "emit-rust" {
+        return Err(usage());
+    }
+    if let Some(out) = &output {
+        if same_file(source_path, out) {
+            return Err("output must not overwrite source (including aliases/hard links)".into());
+        }
+    }
+    let source =
+        fs::read_to_string(source_path).map_err(|e| format!("{}: {e}", source_path.display()))?;
+    let program = Program::load(&source).map_err(|e| {
+        let line = source
+            .lines()
+            .nth(e.token.line.saturating_sub(1))
+            .unwrap_or("");
+        format!(
+            "{}:{}:{}: error: {}\n  |\n{:>3} | {}\n  | {}^\nhelp: {}",
+            source_path.display(),
+            e.token.line,
+            e.token.column,
+            e.message,
+            e.token.line,
+            line,
+            " ".repeat(e.token.column.saturating_sub(1)),
+            e.help
+        )
+    })?;
+    match command.as_str() {
+        "check" => {
+            println!(
+                "Veyra {VERSION}; {} functions typechecked (not automatically verified)",
+                program.defs.iter().filter(|d| !d.proof).count()
+            );
+            if program.reports.is_empty() {
+                println!("No proof declarations; no functional correctness claims.");
+            } else {
+                for r in &program.reports {
+                    println!("{r}");
+                }
+            }
+            println!("Trusted: Rust frontend, exhaustive evaluator, Rust toolchain and platform. Native compiler correctness is assumed.");
+        }
+        "eval" => {
+            std::io::stdout()
+                .write_all(&program.reference_output().map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        }
+        "run" => {
+            let code = backend::emit(&program, Mode::Hosted).map_err(|e| e.to_string())?;
+            let temp = Temporary::new().map_err(|e| e.to_string())?;
+            let bin = temp.0.join("executable");
+            compile(&code, false, &bin)?;
+            let status = Command::new(&bin).status().map_err(|e| e.to_string())?;
+            return Ok(status.code().unwrap_or(1).clamp(0, 255) as u8);
+        }
+        _ => {
+            let mode = if command == "object" || free {
+                Mode::Freestanding
+            } else {
+                Mode::Hosted
+            };
+            let code = backend::emit(&program, mode).map_err(|e| e.to_string())?;
+            let output = output.unwrap();
+            if command == "emit-rust" {
+                fs::write(output, code).map_err(|e| e.to_string())?;
+            } else {
+                compile(&code, command == "object", &output)?;
+            }
+        }
+    }
+    Ok(0)
+}
+fn main() -> ExitCode {
+    match run() {
+        Ok(code) => ExitCode::from(code),
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
