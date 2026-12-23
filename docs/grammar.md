@@ -1,4 +1,4 @@
-# Veyra 0.0.1 grammar, names and types
+# Veyra 0.0.2 grammar, names and types
 
 This specification defines which UTF-8 source files `parse` accepts and which
 parsed programs `typecheck` accepts in [the Rust frontend](../src/lib.rs).

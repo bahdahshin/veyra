@@ -1,5 +1,11 @@
 # Changes
 
+## 0.0.2 — unreleased
+
+- Document the grammar, name visibility, type equality and expression inference
+  rules and add frontend conformance tests (BAH-76).
+- Use the Cargo package version in CLI help and generated Rust headers.
+
 ## 0.0.1 — initial implementation
 
 - Rust compiler, type inference/checking, exhaustive finite verification, and

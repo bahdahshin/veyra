@@ -1,4 +1,4 @@
-# Veyra 0.0.1 implementation decisions
+# Veyra 0.0.2 implementation decisions
 
 The Rust-like systems, Lean-like reasoning, and Haskell-like functional goals
 remain fixed in one language. Native compilation and deterministic compiler
@@ -7,11 +7,12 @@ a long-term goal; this release demonstrates a narrow freestanding library path.
 
 ## Toolchain and version
 
-Veyra remains 0.0.1, the initial version requested by the user. Cargo.toml,
-Cargo.lock, the CLI and documentation use that version. This repository had no
-other release/versioning convention. The compiler is now Rust (standard library
-only, no dependency crates). It emits Rust and invokes the pinned rustc. Generated
-programs are native machine code; they do not invoke Veyra or an interpreter.
+Veyra 0.0.2 is the first patch after the initial implementation, 0.0.1.
+The CLI and generated Rust headers use the package version from `Cargo.toml`.
+
+The compiler uses only the Rust standard library. It emits Rust and invokes
+the pinned rustc. Generated programs run as native machine code without
+invoking Veyra or an interpreter.
 The former Python compiler/tests were replaced by Rust and are not dependencies.
 There is no C/C++ implementation or C code generation. Rust's ordinary native
 linker may use a system linker driver for hosted builds.

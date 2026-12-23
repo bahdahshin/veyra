@@ -1,4 +1,4 @@
-# Veyra 0.0.1 language reference
+# Veyra 0.0.2 language reference
 
 See [Grammar, names and types](grammar.md) for the complete lexical and
 syntactic grammars, scope rules, type equality and inference rules for this

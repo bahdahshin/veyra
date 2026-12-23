@@ -1,4 +1,4 @@
-# Veyra 0.0.1
+# Veyra 0.0.2
 
 Veyra is an early-stage compiled language exploring Rust-like low-level control,
 Lean-like checked reasoning, and Haskell-like functional composition in **one
