@@ -461,14 +461,18 @@ impl Parser {
     fn tail(&mut self, mut e: Expr, min: i32, n: usize) -> Result<Expr> {
         let mut count = 0;
         loop {
-            count += 1;
-            if count > 256 {
-                return Err(syntax(
-                    self.peek(),
-                    "expression chain exceeds 256 operations",
-                ));
+            let next = self.peek();
+            let call = next.text == "(";
+            let p = Self::precedence(&next.text);
+            if !call && p < min {
+                break;
             }
-            if self.accept("(") {
+            if count == 256 {
+                return Err(syntax(next, "expression chain exceeds 256 operations"));
+            }
+            count += 1;
+            let op = self.pop();
+            if call {
                 let mut args = vec![];
                 if self.peek().text != ")" {
                     loop {
@@ -483,12 +487,6 @@ impl Parser {
                 e = Expr::new(Kind::Call(Box::new(e), args), t);
                 continue;
             }
-            let op = self.peek().clone();
-            let p = Self::precedence(&op.text);
-            if p < min {
-                break;
-            }
-            self.pop();
             let right = self.expr(p + 1, n + 1)?;
             e = Expr::new(
                 Kind::Binary(op.text.clone(), Box::new(e), Box::new(right)),

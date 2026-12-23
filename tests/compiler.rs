@@ -159,6 +159,47 @@ fn malformed_literals_and_syntax() {
     }
 }
 #[test]
+fn expression_chain_binary_boundary() {
+    let temp = Temp::new();
+    let file = temp.0.join("chain.vy");
+    for count in [255, 256] {
+        fs::write(&file, format!("fn main()->u32{{0{}}}", "+1".repeat(count))).unwrap();
+        let output = cli(&["eval", path(&file)]);
+        ok(&output);
+        assert_eq!(output.stdout, format!("{count}\n").as_bytes());
+    }
+    let prefix = format!("fn main()->u32{{0{}", "+1".repeat(256));
+    let incomplete = parse(&prefix).unwrap_err();
+    assert_eq!(incomplete.message, "expected '}', got '<eof>'");
+
+    let error = parse(&format!("{prefix}-1}}")).unwrap_err();
+    assert_eq!(error.message, "expression chain exceeds 256 operations");
+    assert_eq!(error.token.text, "-");
+    assert_eq!(error.token.column, prefix.len() + 1);
+}
+#[test]
+fn expression_chain_calls_share_the_binary_limit() {
+    // Check call syntax independently of whether the result is callable.
+    for count in [255, 256] {
+        parse(&format!("fn g()->u32{{f{}}}", "()".repeat(count))).unwrap();
+    }
+    let error = parse(&format!("fn g()->u32{{f{}}}", "()".repeat(257))).unwrap_err();
+    assert_eq!(error.message, "expression chain exceeds 256 operations");
+    assert_eq!(error.token.text, "(");
+    assert_eq!(error.token.column, "fn g()->u32{f".len() + 2 * 256 + 1);
+
+    let prefix = format!("fn g()->u32{{f(){}", "+1".repeat(255));
+    parse(&format!("{prefix}}}")).unwrap();
+    let error = parse(&format!("{prefix}+1}}")).unwrap_err();
+    assert_eq!(error.message, "expression chain exceeds 256 operations");
+    assert_eq!(error.token.text, "+");
+}
+#[test]
+fn expression_chain_ends_at_lower_precedence() {
+    // The final + belongs to the outer chain, after 256 multiplications.
+    parse(&format!("fn main()->u32{{0+1{}+2}}", "*1".repeat(256))).unwrap();
+}
+#[test]
 fn budget_failure_never_verifies() {
     let mut d = parse("proof p(x:u8){x==x}").unwrap();
     typecheck(&mut d).unwrap();

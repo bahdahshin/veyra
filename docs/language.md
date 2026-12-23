@@ -89,6 +89,13 @@ Binary operators associate left to right. Evaluation is strict, left to right,
 including function arguments and buffer elements. `&&` and `||` short-circuit;
 `if` evaluates only the selected branch. A skipped expression is still typechecked.
 
+An expression chain can contain up to 256 operations. Each function call or
+binary operator that extends the current expression counts once. For example,
+`f() + 1` uses two operations. Parenthesized expressions, arguments and
+higher-precedence right operands have their own chains. A closing delimiter
+or an operator belonging to an outer chain ends the count. The parser reports
+an error at the 257th operation.
+
 Arithmetic `+`, `-`, and `*` wraps modulo 2^8 or 2^32 at every operation. Division
 uses unsigned integer quotient; remainder follows it. Division or remainder by
 zero is a runtime error, not an arbitrary result. There is no implicit conversion
