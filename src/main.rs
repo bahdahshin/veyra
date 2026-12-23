@@ -10,7 +10,7 @@ use veyra::{
 };
 
 fn usage() -> String {
-    "Veyra 0.0.1\nUsage: veyra --version\n       veyra check FILE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nAll commands typecheck and verify every proof before output.\nobject emits no_std native code; supply veyra_trap when embedding.\n".into()
+    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nAll commands typecheck and verify every proof before output.\nobject emits no_std native code; supply veyra_trap when embedding.\n")
 }
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Temporary(PathBuf);

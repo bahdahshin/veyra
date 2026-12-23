@@ -1,4 +1,4 @@
-# Veyra 0.0.1
+# Veyra 0.0.2
 
 Veyra is an early-stage compiled language exploring Rust-like low-level control,
 Lean-like checked reasoning, and Haskell-like functional composition in **one
@@ -105,7 +105,8 @@ and a compile/check/fix workflow; no language training data is required to read
 it. This does not guarantee an LLM will generate correct code. The compiler checks
 supported invariants and declared finite propositions regardless of who wrote it.
 
-See [language semantics](docs/language.md), [design and requirements coverage](docs/design.md),
+See [grammar, names and types](docs/grammar.md), [language semantics](docs/language.md),
+[design and requirements coverage](docs/design.md),
 and [the requirements draft](specs). Syntax may evolve.
 
 The existing output-only `main() -> unit { print("literal") }` remains supported

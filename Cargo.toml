@@ -1,6 +1,6 @@
 [package]
 name = "veyra"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2021"
 rust-version = "1.85"
 description = "An early systems and functional language with finite compile-time verification"

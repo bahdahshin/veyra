@@ -1,10 +1,13 @@
-# Veyra 0.0.1 language reference
+# Veyra 0.0.2 language reference
 
-This document specifies the implemented subset. Veyra source is UTF-8 text;
-identifiers use ASCII letters, digits, and underscores and cannot start with a
-digit. `//` comments run to the end of the line. Definitions appear in order.
-There are no imports. Keywords and scalar type names cannot be identifiers;
-`get` is reserved for checked indexing; `print` and `unit` are also reserved.
+See [Grammar, names and types](grammar.md) for the complete lexical and
+syntactic grammars, scope rules, type equality and inference rules for this
+version. This reference covers their use, evaluation and verification.
+
+Veyra source is UTF-8 text. Identifiers use ASCII letters, digits and
+underscores and cannot start with a digit. `//` comments run to LF or the
+end of input. Definitions appear in order. There are no imports. Keywords,
+scalar type names, `get`, `print` and `unit` are reserved.
 
 ## Types and declarations
 
@@ -20,7 +23,8 @@ A proof is `proof name(parameter: Type, ...) { boolean_body }`.
 Parameter lists can be empty. All function signatures are explicit; expressions
 and `let` bindings are inferred. There are no implicit numeric conversions.
 
-Each definition may use only earlier ordinary functions and its parameters.
+Each definition can use earlier ordinary functions, its parameters and
+in-scope local bindings.
 Proof names are not executable values or assumptions available to other proofs.
 Duplicate definitions, duplicate parameters, and local shadowing of visible names
 are rejected. Functions cannot refer to themselves or later definitions. This
@@ -51,20 +55,11 @@ the print. Freestanding objects reject output-only main rather than discarding i
 
 ## Expressions
 
-```text
-body       := ("let" name "=" expression ";")* expression
-expression := literal | name | call | byte-buffer | "!" expression
-            | expression binary-operator expression
-            | "(" expression ")"
-            | "if" expression "{" body "}" "else" "{" body "}"
-call       := expression "(" arguments? ")"
-byte-buffer := "[" expression ("," expression)* "]"
-```
-
-This grammar is a summary; precedence is defined below. Bindings are immutable
-and scoped to the current body. A body's final expression supplies its value;
-there is no trailing semicolon or explicit `return`. `let` bindings may appear
-only at the start of a function or conditional branch body. Both conditional
+The [expression grammar](grammar.md#syntactic-grammar) defines precedence
+and grouping. Bindings are immutable and scoped to the rest of the current
+body. A body's final expression supplies its value without a trailing
+semicolon or explicit `return`. `let` bindings may appear only at the start
+of a function, proof or conditional branch body. Both conditional
 branches must have the same type and the condition must have type `bool`.
 
 Decimal integer literals have a `u8` or `u32` suffix. An omitted suffix means
