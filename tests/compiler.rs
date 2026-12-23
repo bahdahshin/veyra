@@ -734,3 +734,83 @@ fn objects_reject_output_and_false_proofs_before_publication() {
     assert!(text(&out).contains("counterexample"));
     assert!(!obj.exists());
 }
+
+fn proof_example() -> &'static str {
+    include_str!("../docs/proofs-and-native.md")
+        .split_once("```veyra\n")
+        .unwrap()
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0
+}
+
+#[test]
+fn proof_example_erases_only_the_claim() {
+    let source = proof_example();
+    let program = accepts(source);
+    assert!(program.reports[0].contains("256 cases"));
+    let ordinary = accepts(source.split_once("proof first").unwrap().0);
+    for mode in [Mode::Hosted, Mode::Freestanding] {
+        let code = emit(&program, mode).unwrap();
+        assert_eq!(code, emit(&ordinary, mode).unwrap());
+        assert!(code.contains("vy_fn_bump"));
+        assert!(code.contains("struct VyBuf2"));
+        assert!(!code.contains("VyBuf3"));
+    }
+    rejects(&source.replace("x + 1u8", "x + 2u8"), "counterexample");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn proof_example_object_accepts_independent_caller() {
+    let t = Temp::new();
+    let source = t.0.join("example.vy");
+    let object = t.0.join("example.o");
+    let caller = t.0.join("caller.rs");
+    let bin = t.0.join("caller");
+    fs::write(&source, proof_example()).unwrap();
+    ok(&cli(&["object", path(&source), "-o", path(&object)]));
+    fs::write(
+        &caller,
+        r#"
+#[repr(C)]
+struct Pair { data: [u8; 2] }
+
+extern "C" {
+    fn vy_fn_apply(flag: bool, b: Pair, f: extern "C" fn(u8) -> u8) -> Pair;
+    fn vy_fn_main() -> u32;
+}
+
+#[no_mangle]
+pub extern "C" fn veyra_trap(_: u32, _: u32) -> ! { std::process::exit(77) }
+
+extern "C" fn bump(x: u8) -> u8 { x.wrapping_add(1) }
+
+fn main() {
+    // Match the generated signatures and pass only initialized values.
+    assert_eq!(unsafe { vy_fn_main() }, 42);
+    for x in 0..=u8::MAX {
+        for flag in [false, true] {
+            let pair = Pair { data: [x, 7] };
+            let result = unsafe { vy_fn_apply(flag, pair, bump) };
+            assert_eq!(result.data, [if flag { bump(x) } else { x }, 7]);
+        }
+    }
+}
+"#,
+    )
+    .unwrap();
+    let linked = Command::new(rustc())
+        .args(["--edition=2021", "-C", "relocation-model=static", "-C"])
+        .arg(format!("link-arg={}", object.display()))
+        .arg(caller)
+        .arg("-o")
+        .arg(&bin)
+        .output()
+        .unwrap();
+    ok(&linked);
+    let result = Command::new(bin).output().unwrap();
+    ok(&result);
+    assert!(result.stdout.is_empty());
+}
