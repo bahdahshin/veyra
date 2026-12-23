@@ -1,0 +1,19 @@
+reject	parse	fn f()->u8{256u8}
+reject	parse	fn f()->u32{4294967296}
+reject	parse	fn f(b:[u8;0])->u8{0u8}
+reject	parse	fn f(b:[u8;257])->u8{0u8}
+reject	type	fn f()->u8{1}
+reject	type	fn f()->u32{later()} fn later()->u32{0}
+reject	type	proof p(){true || print("hidden")}
+reject	type	proof p(x:u32){true}
+reject	type	proof p(x:u8,y:u8,z:bool){true}
+verify	1	proof p(){true || 1/0==0}
+verify	256	proof p(x:u8){x+1u8-1u8==x}
+verify	65536	proof p(x:u8,y:u8){x+y==y+x}
+false	x=255	proof p(x:u8){x+1u8>x}
+proof-trap	x=0	proof p(x:u8){x/x==1u8}
+output	300a	fn main()->u32{4294967295+1}
+output	4100cebb	fn main()->unit{print("A\u0000λ")}
+output	34320a	fn inc(x:u32)->u32{x+1} fn apply(f:fn(u32)->u32)->u32{f(41)} fn main()->u32{apply(inc)}
+trap	DivZero@1:17	fn main()->u32{1%0}
+trap	Bounds@1:22	fn main()->u32{let x=get([1u8],1);1/0}

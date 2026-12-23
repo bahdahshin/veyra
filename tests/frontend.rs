@@ -170,3 +170,38 @@ fn typing_does_not_verify_or_require_a_hosted_entry() {
         .entry()
         .is_err());
 }
+
+#[test]
+fn reference_frontend_safeguards() {
+    // Leave enough host stack to reach the configured guards in debug builds.
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            let bindings = |count| {
+                (0..count)
+                    .map(|i| format!("let x{i}=0;"))
+                    .collect::<String>()
+            };
+            checked(&format!("fn f()->u32{{{}0}}", bindings(256)));
+            let error = parse(&format!("fn f()->u32{{{}0}}", bindings(257))).unwrap_err();
+            assert!(error.message.contains("256 let bindings"));
+
+            // The final expression starts at depth one.
+            checked(&format!("fn f()->bool{{{}true}}", "!".repeat(255)));
+            let error = parse(&format!("fn f()->bool{{{}true}}", "!".repeat(256))).unwrap_err();
+            assert!(error.message.contains("source nesting limit"));
+
+            // Three grouped chains reach inference depth 768 without
+            // exceeding the separate parser limits. Grouping adds no AST node.
+            let chain = "+1".repeat(256);
+            let body = format!("((0{chain}){chain}){chain}");
+            checked(&format!("fn f()->u32{{{body}}}"));
+            type_error(
+                &format!("fn f()->u32{{({body})+1}}"),
+                "typechecking depth limit",
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
