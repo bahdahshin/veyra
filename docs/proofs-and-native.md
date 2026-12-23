@@ -35,8 +35,8 @@ computation on inputs where the guard suffices.
 
 ### Decision procedure and trust
 
-[Program::load and verify](../src/lib.rs) check the whole file's syntax
-and types, then evaluate each declaration in order over every assignment
+[Program::load](../src/lib.rs) checks the whole file's syntax and types,
+then evaluates each proof declaration in order over every assignment
 until failure. See [bounded evaluation](execution.md#bounded-evaluation-and-proofs)
 for enumeration order, the fresh 1,000,000 visits per case and depth 768
 limit. The CLI applies these rules before execution or emission.
@@ -60,9 +60,33 @@ can fail at the checker limits even for a true proposition.
 Trust includes the frontend, enumeration, evaluator, Rust libraries,
 compiler used to build the checker and execution platform. The CLI
 rechecks the current file on every request. A report for an earlier
-definition gives no evidence about an edited one. This contract assumes
-the typed trees produced by loading source. Constructing a Rust `Program`
-by hand or calling the backend directly bypasses that assurance.
+definition gives no evidence about an edited one.
+
+### Checked programs in the Rust API
+
+Use `Program::load(source)` to obtain a checked snapshot. Both modes of
+[backend::emit](../src/backend.rs) require a shared reference to that
+snapshot. They cannot accept a definition list or verification reports.
+Changing source requires loading it again. Existing snapshots retain their
+original definitions, reports and behavior.
+
+Safe clients can still inspect `p.defs`, `p.reports`, `p.entry()?.body` and
+expression types. The wrappers expose shared views without mutable access
+or public constructors. Code that used struct literals, destructured the
+wrappers or moved fields out must instead load or parse source and borrow
+or clone the data it needs. Detached copies cannot update a loaded program.
+
+For frontend tooling, `parse` produces declarations and `typecheck` annotates
+a mutable slice. Clients can still reorder or combine whole declarations.
+Standalone `verify(&defs, limit)` therefore copies and typechecks the exact
+slice before exhaustive evaluation. Its reports apply only to that input
+and budget. Loading uses the same verification engine immediately after
+typechecking, with the standard budget and no extra copy.
+
+The low-level `Evaluator` assumes matching typed expressions, definitions
+and bindings. Misuse can panic and cannot confer checked status. This
+boundary relies on safe Rust and correct compiler internals. It supplies
+no independent proof certificate or protection against unsafe forgery.
 
 ## Computation and erasure
 
