@@ -105,6 +105,9 @@ a proof mentions them; no proof-based check elimination is performed.
 
 ## Finite proof checking
 
+See [proof foundations and native representation](proofs-and-native.md) for the
+logical judgment, erasure rules and native calling contract.
+
 Proof parameters must be `bool` or `u8`. Their domains are the complete scalar
 domains; there is no sampling, domain truncation, user axiom, admission, solver,
 or unchecked proof term. With no parameters, the proposition is checked once.
