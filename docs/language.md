@@ -2,7 +2,8 @@
 
 See [Grammar, names and types](grammar.md) for the complete lexical and
 syntactic grammars, scope rules, type equality and inference rules for this
-version. This reference covers their use, evaluation and verification.
+version. [Execution, memory and effects](execution.md) defines evaluation
+order, termination, resource limits and observable outcomes.
 
 Veyra source is UTF-8 text. Identifiers use ASCII letters, digits and
 underscores and cannot start with a digit. `//` comments run to LF or the
@@ -92,12 +93,12 @@ or an operator belonging to an outer chain ends the count. The parser reports
 an error at the 257th operation.
 
 Arithmetic `+`, `-`, and `*` wraps modulo 2^8 or 2^32 at every operation. Division
-uses unsigned integer quotient; remainder follows it. Division or remainder by
-zero is a runtime error, not an arbitrary result. There is no implicit conversion
+uses unsigned integer quotient and the corresponding remainder. Division or
+remainder by zero traps at the operator. There is no implicit conversion
 from a boolean to an integer in source.
 
 `get(buffer, index)` requires a byte buffer and a `u32` index and returns `u8`.
-An index at least the buffer length fails with a runtime error. It never wraps
+An index at least the buffer length traps at `get`. It never wraps
 into the valid index range. There are no references, mutable aliases, or manual
 deallocation operations in this subset. All buffer reads remain checked even if
 a proof mentions them; no proof-based check elimination is performed.
@@ -175,8 +176,10 @@ The supported target is the installed rustc host. There is no cross-compilation
 interface. Native compiler correctness and agreement with the reference
 evaluator are tested, not proved. Neither path promises constant time or bounded
 stack use.
-Malformed input and ordinary errors produce a nonzero CLI status and a filename;
-frontend diagnostics include a source caret and help. Native traps report the
-operation and Veyra line/column; the object trap ABI passes only line/column.
-This tool is a development
-prototype, not a sandbox for hostile source or denial-of-service protection.
+Frontend rejection produces a nonzero CLI status with a filename, source
+caret and help. Hosted traps report the failure class and Veyra line and
+column. The object trap ABI passes only the line and column. See the
+[outcome definitions](execution.md#outcomes-and-observations) for the
+distinction between traps, resource exhaustion, panics and undefined
+behavior. The tool provides no sandbox for hostile source or denial-of-service
+protection.

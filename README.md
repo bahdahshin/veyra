@@ -99,13 +99,14 @@ See [freestanding integration and limits](docs/freestanding.md).
 
 ## Diagnostics and reference
 
-Errors include filename, line/column, a source caret, and a concrete repair hint.
+Frontend errors include a filename, line/column, a source caret and a repair hint.
 The [model guide](docs/model-guide.md) provides a short grammar, working patterns,
 and a compile/check/fix workflow; no language training data is required to read
 it. This does not guarantee an LLM will generate correct code. The compiler checks
 supported invariants and declared finite propositions regardless of who wrote it.
 
-See [grammar, names and types](docs/grammar.md), [language semantics](docs/language.md),
+See the [language reference](docs/language.md), [grammar, names and types](docs/grammar.md),
+[execution, memory and effects](docs/execution.md),
 [design and requirements coverage](docs/design.md),
 and [the requirements draft](specs). Syntax may evolve.
 
