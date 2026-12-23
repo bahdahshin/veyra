@@ -428,6 +428,121 @@ fn native_codegen_matches_reference() {
     }
 }
 #[test]
+fn proof_budget_counts_visits_and_resets_for_each_tuple() {
+    let p = accepts(
+        "fn id(x:u8)->u8{x}
+         proof p(flag:bool){flag || id(get([7u8],0)) == 7u8}",
+    );
+    // false visits ||, flag, ==, call, id, get, buffer, 7, 0, x and 7.
+    // true visits just || and flag, with a fresh budget.
+    let err = verify(&p.defs, 10).unwrap_err();
+    assert!(err.message.contains("flag=false"));
+    assert!(err.message.contains("budget exhausted"));
+    assert!(verify(&p.defs, 11).unwrap()[0].contains("2 cases"));
+
+    let skipped = accepts("proof skip(){true || 1/0==0}");
+    verify(&skipped.defs, 2).unwrap();
+}
+
+#[test]
+fn evaluation_limits_precede_the_operation() {
+    let p = accepts("fn main()->u32{1/0}");
+    let body = &p.entry().unwrap().body;
+    let env = veyra::Values::new();
+    for (depth, budget, expected) in [
+        (767, 3, "division by zero"),
+        (768, 3, "nesting limit"),
+        (768, 1, "budget exhausted"),
+    ] {
+        // Start close to the limit so the test needs only two stack frames.
+        let mut ev = veyra::Evaluator::new(&p.defs);
+        ev.limit = budget;
+        let err = ev.eval(body, &env, depth).unwrap_err();
+        assert!(err.message.contains(expected), "{err}");
+    }
+}
+
+#[test]
+fn finite_work_can_exceed_the_reference_budget() {
+    // Double the number of leaf calls at each level without recursion.
+    let mut source = String::from("fn f0()->u32{1}\n");
+    for n in 1..=18 {
+        let prev = n - 1;
+        source.push_str(&format!("fn f{n}()->u32{{f{prev}()+f{prev}()}}\n"));
+    }
+    source.push_str("fn main()->u32{f18()}");
+    let t = Temp::new();
+    let p = t.0.join("finite.vy");
+    fs::write(&p, &source).unwrap();
+    let eval = cli(&["eval", path(&p)]);
+    assert!(!eval.status.success());
+    assert!(eval.stdout.is_empty());
+    assert!(text(&eval).contains("budget exhausted"));
+    let native = cli(&["run", path(&p)]);
+    ok(&native);
+    assert_eq!(native.stdout, b"262144\n");
+
+    source.push_str("\nproof answer(){main()==262144}");
+    rejects(&source, "budget exhausted");
+}
+
+#[test]
+fn execution_reference_example() {
+    let doc = include_str!("../docs/execution.md");
+    let (_, rest) = doc.split_once("```veyra\n").unwrap();
+    let (source, _) = rest.split_once("\n```").unwrap();
+    let program = accepts(source);
+    assert!(program.reports[0].contains("256 cases"));
+    assert_eq!(program.reference_output().unwrap(), b"42\n");
+
+    let t = Temp::new();
+    let p = t.0.join("example.vy");
+    fs::write(&p, source).unwrap();
+    let native = cli(&["run", path(&p)]);
+    ok(&native);
+    assert_eq!(native.stdout, b"42\n");
+    assert!(native.stderr.is_empty());
+}
+
+#[test]
+fn first_trap_stops_evaluation_at_the_same_site() {
+    let t = Temp::new();
+    let p = t.0.join("order.vy");
+    for (expr, site) in [
+        // Strict let, binary operands, callee, arguments, elements and index.
+        ("1%0", "%"),
+        ("get([1u8],1) + 1u8/0u8", "get"),
+        ("(if 1/0==0 {pick} else {pick})(get([1u8],1),0u8)", "/"),
+        ("pick(1u8%0u8, get([1u8],1))", "%"),
+        ("pick(0u8, get([1u8],1))", "get"),
+        ("get([1u8/0u8, get([1u8],1)], 1%0)", "/"),
+        ("get([1u8], 1%0)", "%"),
+    ] {
+        let line = format!("  let unused = {expr};");
+        let source = format!("fn pick(x:u8,y:u8)->u8{{x}}\nfn main()->u32{{\n{line}\n  42\n}}");
+        let column = line.find(site).unwrap() + 1;
+        let err = accepts(&source).reference_output().unwrap_err();
+        assert_eq!((err.token.line, err.token.column), (3, column), "{expr}");
+        let (kind, native_kind) = if site == "get" {
+            ("out of bounds", "buffer index out of bounds")
+        } else {
+            ("division by zero", "division by zero")
+        };
+        assert!(err.message.contains(kind), "{expr}: {err}");
+
+        fs::write(&p, &source).unwrap();
+        let native = cli(&["run", path(&p)]);
+        assert_eq!(native.status.code(), Some(1), "{expr}");
+        assert!(native.stdout.is_empty());
+        assert_eq!(
+            text(&native).trim_end(),
+            format!("veyra runtime: 3:{column}: {native_kind}"),
+            "{expr}"
+        );
+    }
+}
+
+#[test]
 fn native_traps_retain_bounds_and_zero_checks() {
     let t = Temp::new();
     let p = t.0.join("source.vy");
@@ -474,10 +589,37 @@ fn run_executes_native_code() {
     assert_eq!(result.stdout, b"42\n");
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn emitted_buffer_layout_matches_each_source_length() {
+    let mut source = String::new();
+    let mut checks = String::new();
+    for n in 1..=256 {
+        source.push_str(&format!("fn id{n}(b:[u8;{n}])->[u8;{n}]{{b}}\n"));
+        checks.push_str(&format!(
+            "const _: () = assert!(core::mem::size_of::<VyBuf{n}>() == {n}
+                && core::mem::align_of::<VyBuf{n}>() == 1);\n"
+        ));
+    }
+    // Let rustc evaluate the layout of the actual emitted types.
+    let code = emit(&accepts(&source), Mode::Freestanding).unwrap();
+    let t = Temp::new();
+    let file = t.0.join("layout.rs");
+    fs::write(&file, code + &checks).unwrap();
+    let output = Command::new(rustc())
+        .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
+        .arg(file)
+        .arg("-o")
+        .arg(t.0.join("layout.rmeta"))
+        .output()
+        .unwrap();
+    ok(&output);
+}
+
 // These tests link freestanding objects into real executables. Linux/x86_64 is
 // the only raw-entry ABI exercised; other targets need their own entry harness.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn bare_harness(object: &Path, out: &Path, body: &str) {
+fn bare_harness(object: &Path, out: &Path, body: &str, trap_site: Option<(usize, usize)>) {
     let source = out.with_extension("rs");
     let code = format!(
         r#"#![no_std]
@@ -485,7 +627,9 @@ fn bare_harness(object: &Path, out: &Path, body: &str) {
 core::arch::global_asm!(".global _start\n_start:\n and rsp, -16\n call kernel_entry");
 extern "C" {{ fn vy_fn_kernel_value()->u32; fn vy_fn_divide(a:u32,b:u32)->u32; fn vy_fn_read_byte(i:u32)->u8; }}
 fn exit(code:u64)->! {{ unsafe {{core::arch::asm!("syscall",in("rax")60u64,in("rdi")code,options(noreturn))}} }}
-#[no_mangle] pub extern "C" fn veyra_trap(_line:u32,_column:u32)->! {{exit(77)}}
+#[no_mangle] pub extern "C" fn veyra_trap(line:u32,column:u32)->! {{
+    exit(if Some((line, column)) == {trap_site:?} {{77}} else {{78}})
+}}
 #[panic_handler] fn panic(_info:&core::panic::PanicInfo)->! {{exit(99)}}
 #[no_mangle] pub extern "C" fn kernel_entry()->! {{ {body} }}
 "#
@@ -532,6 +676,7 @@ fn freestanding_objects_link_without_hosted_runtime() {
         &obj,
         &bin,
         "let result=unsafe{vy_fn_kernel_value()}; exit(if result==42{0}else{1})",
+        None,
     );
     let result = Command::new(&bin).output().unwrap();
     ok(&result);
@@ -557,13 +702,19 @@ fn freestanding_traps_keep_source_checks() {
     let p = t.0.join("library.vy");
     let obj = t.0.join("library.o");
     let bin = t.0.join("bare");
-    fs::write(&p, include_str!("../examples/freestanding.vy")).unwrap();
+    let source = include_str!("../examples/freestanding.vy");
+    fs::write(&p, source).unwrap();
     ok(&cli(&["object", path(&p), "-o", path(&obj)]));
-    for body in [
-        "unsafe{vy_fn_divide(1,0)}; exit(1)",
-        "unsafe{vy_fn_read_byte(4)}; exit(1)",
+    for (body, site) in [
+        ("unsafe{vy_fn_divide(1,0)}; exit(1)", "/ b"),
+        ("unsafe{vy_fn_read_byte(4)}; exit(1)", "get(bytes, index)"),
     ] {
-        bare_harness(&obj, &bin, body);
+        let expected = source
+            .lines()
+            .enumerate()
+            .find_map(|(line, text)| text.find(site).map(|column| (line + 1, column + 1)))
+            .unwrap();
+        bare_harness(&obj, &bin, body, Some(expected));
         assert_eq!(Command::new(&bin).status().unwrap().code(), Some(77));
     }
 }

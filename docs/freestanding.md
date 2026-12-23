@@ -33,6 +33,9 @@ pub extern "C" fn veyra_trap(line: u32, column: u32) -> ! {
 Generated bounds and zero-divisor checks call this handler. The signature and
 non-returning behavior are required for safety. It must not unwind or return.
 Source locations refer to the Veyra input file; they do not identify a file name.
+The source line and column must each fit in `u32`. The
+[native memory and trap boundary](execution.md#native-memory-and-trap-boundary)
+describes the assumptions on arguments, callbacks and trap delivery.
 The example handler is an integration sketch, not a complete kernel trap facility.
 
 Flags include `--crate-type=lib --emit=obj -C opt-level=2 -C panic=abort
