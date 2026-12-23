@@ -2,6 +2,7 @@
 
 ## 0.0.2 — unreleased
 
+- Define compatibility, classify limits and add portable conformance cases (BAH-79).
 - Document the grammar, name visibility, type equality and expression inference
   rules and add frontend conformance tests (BAH-76).
 - Use the Cargo package version in CLI help and generated Rust headers.

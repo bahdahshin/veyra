@@ -814,3 +814,67 @@ fn main() {
     ok(&result);
     assert!(result.stdout.is_empty());
 }
+
+#[test]
+fn portable_conformance_cases() {
+    let temp = Temp::new();
+    let file = temp.0.join("case.vy");
+    for row in include_str!("conformance.tsv").lines() {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [outcome, detail, source] = fields[..] else {
+            panic!("invalid conformance row: {row}");
+        };
+        match (outcome, detail) {
+            ("reject", "parse") => assert!(parse(source).is_err(), "{row}"),
+            ("reject", "type") => {
+                let mut defs = parse(source).unwrap();
+                assert!(typecheck(&mut defs).is_err(), "{row}");
+            }
+            ("verify", count) => {
+                let p = accepts(source);
+                assert_eq!(p.reports.len(), 1, "{row}");
+                assert!(p.reports[0].contains(&format!(", {count} cases;")), "{row}");
+            }
+            ("false" | "proof-trap", binding) => {
+                let mut defs = parse(source).unwrap();
+                typecheck(&mut defs).unwrap();
+                let error = verify(&defs, veyra::MAX_STEPS).unwrap_err();
+                let expected = if outcome == "false" {
+                    format!("counterexample {{{binding}}}")
+                } else {
+                    format!("failed at {{{binding}}}: division by zero")
+                };
+                assert!(error.message.contains(&expected), "{row}: {error}");
+            }
+            ("output" | "trap", _) => {
+                fs::write(&file, source).unwrap();
+                for mode in ["eval", "run"] {
+                    let out = cli(&[mode, path(&file)]);
+                    if outcome == "output" {
+                        ok(&out);
+                        let hex: String = out.stdout.iter().map(|b| format!("{b:02x}")).collect();
+                        assert_eq!(hex, detail, "{mode}: {row}");
+                    } else {
+                        let (kind, site) = detail.split_once('@').unwrap();
+                        let reason = match kind {
+                            "DivZero" => "division by zero",
+                            "Bounds" => "out of bounds",
+                            _ => panic!("unknown trap: {row}"),
+                        };
+                        assert_eq!(out.status.code(), Some(1), "{mode}: {row}");
+                        assert!(out.stdout.is_empty(), "{mode}: {row}");
+                        let diagnostic = text(&out);
+                        let message = diagnostic
+                            .strip_prefix("veyra runtime: ")
+                            .unwrap_or(&diagnostic);
+                        assert!(
+                            message.starts_with(&format!("{site}: ")) && message.contains(reason),
+                            "{mode}: {row}: {message}"
+                        );
+                    }
+                }
+            }
+            _ => panic!("unknown conformance case: {row}"),
+        }
+    }
+}

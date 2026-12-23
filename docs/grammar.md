@@ -115,6 +115,9 @@ An empty program is legal. A block or buffer literal must contain a value.
 
 ### Parser side conditions
 
+Literal ranges and buffer lengths are language rules. The remaining counters
+are [reference safeguards](conformance.md#limits).
+
 - Read digits in base ten, allowing leading zeros. A type length must be in
   `1..256`. An integer literal with suffix `u8` must fit `0..255`. Other
   integer literals must fit `0..4294967295`. These checks precede inference.
@@ -236,7 +239,8 @@ result of inference, never changes it.
 A `let` name has no scope in its own initializer. Both conditional branches and
 both operands of short-circuit operators are checked even when one cannot
 execute. Inference starts at depth 0 on the block's desugared root and
-increments by one on every recursive call. Depth above 768 fails.
+increments by one on every recursive call. The reference checker
+stops above depth 768 as a safeguard.
 
 The `get` rule takes priority over ordinary application. It checks only the
 two arguments. Grouping removal makes `(get)(b, i)` equivalent. A bare

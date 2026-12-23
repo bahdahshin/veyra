@@ -108,6 +108,7 @@ supported invariants and declared finite propositions regardless of who wrote it
 See the [language reference](docs/language.md), [grammar, names and types](docs/grammar.md),
 [execution, memory and effects](docs/execution.md),
 [proof foundations and native representation](docs/proofs-and-native.md),
+[language evolution, limits and conformance](docs/conformance.md),
 [design and requirements coverage](docs/design.md),
 and [the requirements draft](specs). Syntax may evolve.
 

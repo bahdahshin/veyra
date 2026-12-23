@@ -4,6 +4,8 @@ See [Grammar, names and types](grammar.md) for the complete lexical and
 syntactic grammars, scope rules, type equality and inference rules for this
 version. [Execution, memory and effects](execution.md) defines evaluation
 order, termination, resource limits and observable outcomes.
+See [evolution and conformance](conformance.md) for compatibility rules and
+the distinction between language limits and implementation safeguards.
 
 Veyra source is UTF-8 text. Identifiers use ASCII letters, digits and
 underscores and cannot start with a digit. `//` comments run to LF or the
@@ -85,8 +87,9 @@ Binary operators associate left to right. Evaluation is strict, left to right,
 including function arguments and buffer elements. `&&` and `||` short-circuit;
 `if` evaluates only the selected branch. A skipped expression is still typechecked.
 
-An expression chain can contain up to 256 operations. Each function call or
-binary operator that extends the current expression counts once. For example,
+The reference parser allows up to 256 operations per expression chain.
+Each call or binary operator that extends the current expression counts
+once. For example,
 `f() + 1` uses two operations. Parenthesized expressions, arguments and
 higher-precedence right operands have their own chains. A closing delimiter
 or an operator belonging to an outer chain ends the count. The parser reports
@@ -118,8 +121,9 @@ and function definitions as the interpreter. Every case must return true without
 a trap. A counterexample includes parameter values. Boolean parameters may be
 printed as 0 or 1 in diagnostics; they denote false and true.
 
-Every tuple has a budget of 1,000,000 expression evaluation steps, counting called
-function bodies. A budget failure is an error, never successful verification.
+The reference checker gives each tuple a budget of 1,000,000 expression
+evaluation steps, including called function bodies. A budget failure
+leaves the claim unresolved.
 Source nesting, expression chains and per-body bindings have explicit limits
 (256); typechecking and evaluation depth are limited to 768. Exceeding these
 limits is an error, never a verification result. Host resource exhaustion can
