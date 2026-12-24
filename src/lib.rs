@@ -861,7 +861,7 @@ impl<'a> Evaluator<'a> {
             limit: MAX_STEPS,
         }
     }
-    pub fn eval(&mut self, e: &Expr, env: &Values, depth: usize) -> Result<Value> {
+    fn visit(&mut self, e: &Expr, depth: usize) -> Result<()> {
         self.steps += 1;
         if self.steps > self.limit {
             return Err(error(
@@ -876,6 +876,11 @@ impl<'a> Evaluator<'a> {
                 "evaluation nesting limit exceeded; no verification result",
             ));
         }
+        Ok(())
+    }
+
+    pub fn eval(&mut self, e: &Expr, env: &Values, depth: usize) -> Result<Value> {
+        self.visit(e, depth)?;
         let t = &e.token;
         Ok(match &e.kind {
             Kind::Print(_) => {
@@ -909,44 +914,57 @@ impl<'a> Evaluator<'a> {
                 self.eval(if yes { y } else { n }, env, depth + 1)?
             }
             Kind::Not(x) => Value::Scalar(u64::from(self.eval(x, env, depth + 1)?.number() == 0)),
-            Kind::Binary(op, l, r) => {
-                let l = self.eval(l, env, depth + 1)?.number();
-                if op == "&&" && l == 0 {
-                    return Ok(Value::Scalar(0));
+            Kind::Binary(op, left, right) => {
+                // Visit the left chain in preorder, then apply its operators inside out.
+                // Keep the already charged outer operation off the heap for simple pairs.
+                let outer = (e, op.as_str(), right.as_ref(), depth + 1);
+                let mut pending = Vec::new();
+                let mut operand = left.as_ref();
+                let mut level = depth + 1;
+                while let Kind::Binary(op, left, right) = &operand.kind {
+                    self.visit(operand, level)?;
+                    level += 1;
+                    pending.push((operand, op.as_str(), right.as_ref(), level));
+                    operand = left;
                 }
-                if op == "||" && l != 0 {
-                    return Ok(Value::Scalar(1));
+                let mut l = self.eval(operand, env, level)?.number();
+                for (e, op, r, level) in pending.into_iter().rev().chain([outer]) {
+                    if (op == "&&" && l == 0) || (op == "||" && l != 0) {
+                        l = u64::from(l != 0);
+                        continue;
+                    }
+                    let r = self.eval(r, env, level)?.number();
+                    if matches!(op, "/" | "%") && r == 0 {
+                        return Err(error(
+                            &e.token,
+                            "division by zero",
+                            "Guard division/remainder with a nonzero divisor condition.",
+                        ));
+                    }
+                    let mut v = match op {
+                        "+" => l.wrapping_add(r),
+                        "-" => l.wrapping_sub(r),
+                        "*" => l.wrapping_mul(r),
+                        "/" => l / r,
+                        "%" => l % r,
+                        "==" => u64::from(l == r),
+                        "!=" => u64::from(l != r),
+                        "<" => u64::from(l < r),
+                        ">" => u64::from(l > r),
+                        "<=" => u64::from(l <= r),
+                        ">=" => u64::from(l >= r),
+                        "&&" => u64::from(l != 0 && r != 0),
+                        "||" => u64::from(l != 0 || r != 0),
+                        _ => unreachable!(),
+                    };
+                    if e.ty == Some(Type::U8) {
+                        v &= 255;
+                    } else if e.ty == Some(Type::U32) {
+                        v &= u32::MAX as u64;
+                    }
+                    l = v;
                 }
-                let r = self.eval(r, env, depth + 1)?.number();
-                if matches!(op.as_str(), "/" | "%") && r == 0 {
-                    return Err(error(
-                        t,
-                        "division by zero",
-                        "Guard division/remainder with a nonzero divisor condition.",
-                    ));
-                }
-                let mut v = match op.as_str() {
-                    "+" => l.wrapping_add(r),
-                    "-" => l.wrapping_sub(r),
-                    "*" => l.wrapping_mul(r),
-                    "/" => l / r,
-                    "%" => l % r,
-                    "==" => u64::from(l == r),
-                    "!=" => u64::from(l != r),
-                    "<" => u64::from(l < r),
-                    ">" => u64::from(l > r),
-                    "<=" => u64::from(l <= r),
-                    ">=" => u64::from(l >= r),
-                    "&&" => u64::from(l != 0 && r != 0),
-                    "||" => u64::from(l != 0 || r != 0),
-                    _ => unreachable!(),
-                };
-                if e.ty == Some(Type::U8) {
-                    v &= 255;
-                } else if e.ty == Some(Type::U32) {
-                    v &= u32::MAX as u64;
-                }
-                Value::Scalar(v)
+                Value::Scalar(l)
             }
             Kind::Call(f, args) => {
                 if matches!(&f.kind,Kind::Name(n) if n=="get") {
