@@ -53,14 +53,29 @@ cursor write is to the receiver's index, outside the token allocation.
 The same bound gives L <= 230584300921369395, explaining the strict
 upper bound of 230584300921369396 in the emitted assumption.
 
-## Checked native frame
+## Reproducible caller baseline
 
-Run `scripts/check-cursor` with the pinned Rust toolchain, GNU objdump
-and local Z3 on x86_64-unknown-linux-gnu. The script builds a clean
-release library, compares the object bytes through the normal return
-and the clone relocation with [the frame](../proofs/pop.x86_64), and
-checks the direct call sites. If code generation changes, review the
-translation before updating the bytes. An unmatched frame fails.
+Run `scripts/check-cursor` from a clean checkout on x86_64-unknown-linux-gnu
+with Rust 1.100.1, GNU binutils, awk and local Z3 (tested with binutils
+2.44 and Z3 4.13.3). The pinned test job runs the same command. It builds
+the locked release library offline twice in separate target directories,
+remaps the checkout path and requires identical archives. Across runs
+the stable comparison is the checked instruction evidence below.
+
+* [pop](../proofs/pop.x86_64) records the normal path through return,
+  including branch displacements and the clone relocation.
+* [callers](../proofs/callers.x86_64) records offsets, bytes and relocations
+  for the predecessors of each direct call and the full expect helper.
+  [The extractor](../proofs/callers.awk) follows branches backwards from
+  each call, including fallthrough and both conditional edges. For the
+  one indirect jump per caller it includes every dispatch table entry.
+  A PC-relative entry at byte offset k resolves relative to the table
+  base at the relocation addend minus k. The targets follow the jump
+  bytes in the evidence. Other calls are summarized on normal return.
+
+A changed record fails the check. Review the disassembly, control flow
+and model together before accepting a new baseline. The recorded bytes
+are evidence for the manual translation, not a verified x86 decoder.
 
 The [SMT model](../proofs/pop.smt2) uses mathematical integers with
 explicit 64-bit range checks. Z3 must find feasible entries for both
@@ -79,25 +94,58 @@ in hex, sizes in decimal).
 | 37..3d | Read the last 16 bytes using saved r13 and rbp, then store to the output. |
 | 43..4b | Increment and store only below length. At EOF the index stays unchanged. |
 
-### Entry and trust boundary
+### From method entry to the two pop calls
 
-Assume the caller reaches the argument setup with its reserved stack
-frame intact, the indicated slot available, and r15 holding the live
-exclusive parser from the source lemma. Its receiver and vector are
-outside this fresh frame. The solver derives result separation from the
-actual slot offsets and frame sizes. It also checks that the clone
-argument is the current token with the vector's origin, that both reads
-fit, and that no modeled write overlaps the shared token through its
-last use. The clone's shared child borrow ends on return. The remaining
-read uses the still-live parent. No subsequent access needs the child.
+Start at entry to ty or expr with the live exclusive parser from the
+source lemma in rsi, initial index j, length L, an ABI-aligned stack,
+and sufficient fresh stack space disjoint from the parser and vector.
+Under the normal call contracts below, **whenever control reaches the
+direct call**, the following conditions hold.
 
-This is a manual instruction translation with a simple allocation-origin
-and shared-read model. It trusts objdump, the ABI (including private
-stack saves), pointer-preserving lowering of the vector load and offset,
-and normal String clone semantics. Clone preserves the source allocation
-and callee-saved registers and writes only its output or separate storage.
-The check covers neither the full caller control flow nor an independent
-derivation of Rust's aliasing semantics from machine bytes.
+1. **Receiver.** The moves at ty+14 and expr+16 preserve the incoming
+   pointer in r15. No instruction on either predecessor path overwrites
+   r15 after that move. The expect helper saves it at +01 and restores
+   it at +18d on success. The final moves at +1b7 and +ef7 pass this
+   same pointer, including its origin, back in rsi.
+2. **Index.** Both paths read and clone a token inline (ty+b2..fa,
+   expr+1c..20 and +ba..f3). Dispatch to the buffer type arm at ty+12b
+   leads through expect at +146 and +185. Dispatch to the print test at
+   expr+58a leads through expect at +751. Each successful expect performs
+   one more cursor step at expect+20..76, then returns the owned token
+   at +15d..190. Each step writes only the index, and only if incrementing
+   leaves it below L. Thus the call index is min(j+3,L-1) in ty and
+   min(j+2,L-1) in expr. The solver checks each intermediate token extent
+   and the final index for all entry indices, including sticky EOF.
+   Ignoring the text and depth predicates enlarges the proof domain.
+3. **Destination.** Six pushes and the subtraction at +0a give the
+   aligned local stack base. The following byte intervals relative to
+   that base are pairwise disjoint in each row. The first 88 bytes cover
+   both the depth diagnostic and expect scratch space. The solver checks
+   bounds, alignment, and separation from the receiver and token storage.
+   No earlier operation on these paths uses the destination.
+
+| Caller | Scratch | Saved locals | First token | Destination |
+| --- | --- | --- | --- | --- |
+| ty | [0,88) | [176,184) | [256,296) | [96,136) |
+| expr | [0,88) | [256,272) | [368,408) | [128,168) |
+
+Z3 checks these conclusions together with the pop obligations. The
+script also requires counterexamples when the receiver loses its origin,
+the result overlaps scratch, a cursor step is skipped, or a save is lost.
+
+### Trust boundary
+
+The proof assumes valid Rust method entry, the observed layout and
+calling convention, ordinary balanced returns, and the correct lowering
+of pointer loads, offsets and reborrows. It uses the normal contracts of
+String clone, comparison, diagnostics and deallocation. In particular,
+clone preserves the input and writes only fresh storage and its result,
+diagnostics leave the parser unchanged, and dropping a cloned string
+does not free the original. Shared token reads end before the exclusive
+index update. The proof trusts the disassembly and manual translation.
+It covers the two direct calls in this object. It does not prove arbitrary
+upstream machine code establishes valid Rust method entry, general Rust
+aliasing semantics, other inlined calls, linking or unwinding.
 
 ## Historical verification build
 
