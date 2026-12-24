@@ -199,3 +199,6 @@ fn malformed_utf8_in_a_comment_never_reaches_parse() {
     }
     std::fs::remove_file(path).unwrap();
 }
+
+#[path = "o1/grammar.rs"]
+mod grammar;
