@@ -143,14 +143,20 @@ fn function_and_buffer_types_are_structural() {
 
 #[test]
 fn worked_example_and_inference_failures() {
-    let doc = include_str!("../docs/grammar.md");
-    let (_, rest) = doc.split_once("```veyra\n").unwrap();
-    let (example, _) = rest.split_once("\n```").unwrap();
-    let p = Program::load(example).unwrap();
-    assert_eq!(p.reports.len(), 1);
-    assert_eq!(p.defs[2].body.ty, Some(Type::Bool));
-    type_error(&example.replace("[x, 0u8]", "[x, 0]"), "expected u8");
-    type_error(&example.replace("(xs, 0)", "(xs, 0u8)"), "expected u32");
+    fn check_example(doc: &str) {
+        let doc = doc.replace("\r\n", "\n");
+        let (_, rest) = doc.split_once("```veyra\n").unwrap();
+        let (example, _) = rest.split_once("\n```").unwrap();
+        let p = Program::load(example).unwrap();
+        assert_eq!(p.reports.len(), 1);
+        assert_eq!(p.defs[2].body.ty, Some(Type::Bool));
+        type_error(&example.replace("[x, 0u8]", "[x, 0]"), "expected u8");
+        type_error(&example.replace("(xs, 0)", "(xs, 0u8)"), "expected u32");
+    }
+
+    let lf = include_str!("../docs/grammar.md").replace("\r\n", "\n");
+    check_example(&lf);
+    check_example(&lf.replace('\n', "\r\n"));
     type_error(
         "fn f()->u8{let read=get; read([1u8],0)}",
         "unknown name 'get'",
