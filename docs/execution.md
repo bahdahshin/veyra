@@ -116,6 +116,8 @@ For unsigned operands `a` and `b` of the same width `w`, reduce each `+`,
 and the remainder is `a − bq`. Ordering uses unsigned magnitude. Equality
 and inequality compare scalar values of the same type. Comparisons yield
 booleans. Function and buffer equality are ill-typed.
+See the [evaluator arithmetic proof](o3.md) for the checked arithmetic
+model and its assumptions.
 
 Sites use the lexer token's one-based line and column. An error in a
 called body retains the failing operation's site. For example, evaluating

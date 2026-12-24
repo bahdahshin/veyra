@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Exact transcripts reject timeouts, unknown, and missing obligations.
+check() {
+    local label=$1 expected=$2 result
+    result=$(z3 -T:15 -in)
+    if [[ $result != "$expected" ]]; then
+        printf 'u%s %s: expected %s, got %s\n' "$width" "$label" "$expected" "$result" >&2
+        exit 1
+    fi
+}
+
+for width in 8 32; do
+    modulus=$((1 << width))
+    printf -v mask '#x%016x' "$((modulus - 1))"
+    bv=$(sed "s/WIDTH/$width/g;s/EXTRA/$((64-width))/g;s/MASK/$mask/g" proofs/arithmetic.smt2)
+    division=$(sed "s/MODULUS/$modulus/g" proofs/division.smt2)
+    check wrapping $'sat\nsat\nunsat' <<<"$bv"
+    check division $'sat\nunsat' <<<"$division"
+
+    # Counterexamples must exist if we lose a mask, omit the remainder
+    # guard or return the quotient in place of the remainder.
+    sed 's/(bvand v .*))/v)/' <<<"$bv" | check unmasked $'sat\nsat\nsat'
+    sed 's/(or (= op #b011) (= op #b100))/(= op #b011)/' <<<"$bv" | check guard $'sat\nsat\nsat'
+    sed 's/(mod a b)/(div a b)/' <<<"$division" | check remainder $'sat\nsat'
+    echo "u$width arithmetic obligations and negative controls passed"
+done
