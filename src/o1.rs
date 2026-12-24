@@ -175,3 +175,41 @@ fn cursor_reborrows_and_owned_results() {
         }
     }
 }
+
+#[test]
+fn maximal_matches_across_token_boundaries() {
+    let mut edges: Vec<_> = "-> == != <= >= && || ( ) { } [ ] , ; : + - * / % < > = !"
+        .split_whitespace()
+        .collect();
+    // Include unfinished double punctuation, decimal suffix prefixes,
+    // quoted slashes, and trivia that can absorb the following lexeme.
+    edges.extend([
+        "&", "|", "a", "_9", "0", "08", "1u", "1u3", "u8", "u32", "8", "2",
+        "0u8", "0u32", "//", "//λ\r", "\"//\"", "\"λ\"", "π",
+    ]);
+    for left in &edges {
+        for right in &edges {
+            for gap in ["", " ", "\t", "\r", "\n", "\x0c", "\x0b", "//λ\r\n"] {
+                compare(&format!("{left}{gap}{right}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn quoted_escape_consumes_one_scalar_before_the_next_delimiter() {
+    // The byte scanner skips one byte after a backslash. No UTF-8
+    // continuation byte can independently close or escape the quote.
+    let mut source = String::new();
+    for c in (128..=0x10ffff).filter_map(char::from_u32) {
+        source.clear();
+        source.push_str("\"\\");
+        source.push(c);
+        source.push_str("\"x");
+        let tokens = lex(&source).unwrap();
+        assert_eq!(tokens.len(), 3);
+        assert_eq!(tokens[0].text, source[..source.len() - 1]);
+        assert_eq!((tokens[1].text.as_str(), tokens[1].column), ("x", 5));
+        assert!(decode_string(&tokens[0]).is_err(), "{c:?}");
+    }
+}
