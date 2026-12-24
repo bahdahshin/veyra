@@ -160,7 +160,7 @@ body consumes a visit like any other expression. List traversal, grouping,
 skipped operands and the special `get` callee add no visits. Parsing and
 typing have [separate limits](grammar.md#parser-side-conditions).
 
-`Program::load` parses and typechecks the whole file before `verify` visits
+`Program::load` parses and typechecks the whole file before the verifier visits
 proofs in declaration order. Visit tuples in parameter order, first binder
 outermost, `false` before `true` and bytes from 0 through 255. The empty
 product has one tuple. The typechecker rejects unsupported binders and
@@ -285,8 +285,9 @@ frontend soundness, termination, exact refinement of all evaluator outcomes
 and budgets, proof enumeration and erasure correctness, and preservation of
 values, trap sites and effects through emitted Rust and machine code.
 Absence of Rust panics and undefined behavior is unproved. The compiler
-trusts invariants of the typed tree produced by loading source. Hand-built
-or mutated Rust API objects are outside these rules.
+trusts the invariants of the typed tree produced by loading source. See
+[checked programs in the Rust API](proofs-and-native.md#checked-programs-in-the-rust-api)
+for the public boundary and low-level evaluation preconditions.
 
 These results depend on the [trusted implementation](design.md#verification-and-trust),
 Rust libraries, rustc, LLVM, linker, ABI, platform and embedding code.

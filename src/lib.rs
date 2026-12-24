@@ -257,23 +257,67 @@ pub enum Kind {
     Call(Box<Expr>, Vec<Expr>),
     Print(String),
 }
+/// A parsed expression with read-only syntax and inferred type.
+///
+/// ```compile_fail
+/// let defs = veyra::parse("fn f()->u32{0}").unwrap();
+/// let forged = veyra::Expr((*defs[0].body).clone());
+/// ```
+///
+/// ```compile_fail
+/// let mut e = veyra::parse("fn f()->u32{0}").unwrap()[0].body.clone();
+/// e.ty = Some(veyra::Type::Bool);
+/// ```
 #[derive(Debug, Clone)]
-pub struct Expr {
+pub struct Expr(ExprView);
+
+impl std::ops::Deref for Expr {
+    type Target = ExprView;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+/// Read-only through [`Expr`]. A standalone view cannot be converted back.
+#[derive(Debug, Clone)]
+pub struct ExprView {
     pub kind: Kind,
     pub token: Token,
     pub ty: Option<Type>,
 }
 impl Expr {
     fn new(kind: Kind, token: Token) -> Self {
-        Self {
+        Self(ExprView {
             kind,
             token,
             ty: None,
-        }
+        })
     }
 }
+/// A parser-produced declaration. Only the typechecker can annotate its body.
+///
+/// ```compile_fail
+/// let defs = veyra::parse("fn f()->u32{0}").unwrap();
+/// let forged = veyra::Definition((*defs[0]).clone());
+/// ```
+///
+/// ```compile_fail
+/// let mut d = veyra::parse("fn f()->u32{0}").unwrap().remove(0);
+/// d.proof = true;
+/// ```
 #[derive(Debug, Clone)]
-pub struct Definition {
+pub struct Definition(DefinitionView);
+
+impl std::ops::Deref for Definition {
+    type Target = DefinitionView;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+/// Read-only through [`Definition`]. A standalone view cannot be converted back.
+#[derive(Debug, Clone)]
+pub struct DefinitionView {
     pub name: String,
     pub params: Vec<(String, Type)>,
     pub result: Type,
@@ -527,14 +571,14 @@ impl Parser {
                 }
             };
             let body = self.block(0)?;
-            defs.push(Definition {
+            defs.push(Definition(DefinitionView {
                 name: name.text.clone(),
                 params,
                 result,
                 body,
                 proof: k.text == "proof",
                 token: name,
-            });
+            }));
         }
         Ok(defs)
     }
@@ -561,6 +605,7 @@ fn infer(e: &mut Expr, env: &Types, depth: usize) -> Result<Type> {
             "typechecking depth limit exceeded; no verification result",
         ));
     }
+    let e = &mut e.0;
     let t = &e.token;
     let ty=match &mut e.kind {
         Kind::Print(_)=>return Err(error(t,"print is forbidden in pure functions and proofs","Only fn main() -> unit { print(\"literal\") } can output; it is not callable.")),
@@ -594,6 +639,7 @@ pub fn typecheck(defs: &mut [Definition]) -> Result<()> {
     let mut env = Types::new();
     let mut names = BTreeSet::new();
     for d in defs {
+        let d = &mut d.0;
         if !names.insert(d.name.clone()) {
             return Err(syntax(
                 &d.token,
@@ -616,7 +662,7 @@ pub fn typecheck(defs: &mut [Definition]) -> Result<()> {
                     "unit is reserved for fn main() -> unit { print(\"literal\") }",
                 ));
             }
-            d.body.ty = Some(Type::Unit);
+            d.body.0.ty = Some(Type::Unit);
             continue;
         }
         require(&infer(&mut d.body, &local, 0)?, &d.result, &d.body.token)?;
@@ -656,6 +702,9 @@ impl Value {
     }
 }
 pub type Values = BTreeMap<String, Value>;
+/// Low-level evaluation requires a typed expression, its matching definitions
+/// and well-typed bindings. It produces no verification evidence. Use
+/// [`Program::reference_output`] to evaluate a loaded entry.
 pub struct Evaluator<'a> {
     defs: &'a [Definition],
     globals: Values,
@@ -793,8 +842,45 @@ impl<'a> Evaluator<'a> {
         })
     }
 }
+/// A snapshot produced only by `Program::load` after typechecking and verification.
+/// Existing field reads work through shared dereferencing.
+///
+/// ```
+/// use veyra::{Program, backend::{emit, Mode}};
+/// let p = Program::load("fn main()->u32{42} proof ok(){main()==42}").unwrap();
+/// assert_eq!(p.defs.len(), 2);
+/// assert_eq!(p.reports.len(), 1);
+/// assert_eq!(p.reference_output().unwrap(), b"42\n");
+/// assert!(emit(&p, Mode::Hosted).is_ok());
+/// ```
+///
+/// ```compile_fail
+/// let mut p = veyra::Program::load("fn main()->u32{1}").unwrap();
+/// p.defs.clear();
+/// ```
+///
+/// ```compile_fail
+/// let view = veyra::ProgramView { defs: vec![], reports: vec![] };
+/// let forged = veyra::Program(view);
+/// ```
+///
+/// ```compile_fail
+/// let mut p = veyra::Program::load("proof p(){true}").unwrap();
+/// p.reports.clear();
+/// ```
 #[derive(Debug)]
-pub struct Program {
+pub struct Program(ProgramView);
+
+impl std::ops::Deref for Program {
+    type Target = ProgramView;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+/// Read-only through [`Program`]. A standalone view cannot be converted back.
+#[derive(Debug)]
+pub struct ProgramView {
     pub defs: Vec<Definition>,
     pub reports: Vec<String>,
 }
@@ -802,8 +888,8 @@ impl Program {
     pub fn load(source: &str) -> Result<Self> {
         let mut defs = parse(source)?;
         typecheck(&mut defs)?;
-        let reports = verify(&defs, MAX_STEPS)?;
-        Ok(Self { defs, reports })
+        let reports = verify_typed(&defs, MAX_STEPS)?;
+        Ok(Self(ProgramView { defs, reports }))
     }
     pub fn entry(&self) -> Result<&Definition> {
         self.defs
@@ -836,7 +922,18 @@ impl Program {
         Ok(format!("{v}\n").into_bytes())
     }
 }
+/// Check the supplied declarations as a unit, then verify with a per-case budget.
+/// Reports describe only this slice and cannot be used to authorize emission.
 pub fn verify(defs: &[Definition], limit: u64) -> Result<Vec<String>> {
+    // Even immutable declarations can be reordered or combined across files.
+    // Recompute all annotations and binder restrictions in this exact context.
+    let mut checked = defs.to_vec();
+    typecheck(&mut checked)?;
+    verify_typed(&checked, limit)
+}
+
+// Only called immediately after successful whole-slice typechecking.
+fn verify_typed(defs: &[Definition], limit: u64) -> Result<Vec<String>> {
     let mut ev = Evaluator::new(defs);
     ev.limit = limit;
     let mut reports = vec![];
