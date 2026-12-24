@@ -1,0 +1,27 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # The freestanding integration tests require Linux x86-64.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust from rust-toolchain.toml
+        run: rustup toolchain install
+
+      - name: Build
+        run: ./dev build --offline --locked
+
+      - name: Test
+        run: ./dev test --offline --locked
