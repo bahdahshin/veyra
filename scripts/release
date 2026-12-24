@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Build a candidate from committed files only. Never publish or replace output.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fail() { echo "$*" >&2; exit 1; }
+[[ -z $(git status --porcelain) ]] || fail "Use a clean checkout"
+commit=$(git rev-parse HEAD)
+epoch=$(git show -s --format=%ct "$commit")
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+pin=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+host=x86_64-unknown-linux-gnu
+export RUSTUP_AUTO_INSTALL=0
+tools=$(rustc --print sysroot)/bin
+export PATH="$tools:/usr/bin:/bin"
+[[ $(rustc --version) == "rustc $pin "* ]] || fail "Expected Rust $pin"
+[[ $(cargo --version) == "cargo $pin "* ]] || fail "Expected Cargo $pin"
+rustc -vV | grep -Fx "host: $host" || fail "Unsupported host"
+if [[ ${GITHUB_REF_TYPE:-} == tag ]]; then
+    [[ $GITHUB_REF_NAME == "v$version" ]] || fail "Tag must match v$version"
+    grep -Fx "## $version" CHANGELOG.md || fail "Finalize changelog before tagging"
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export GIT_INDEX_FILE="$tmp/index"
+git read-tree "$commit"
+for pass in first second; do
+    dir="$tmp/$pass"
+    git checkout-index --all --prefix="$dir/"
+    (
+        cd "$dir"
+        mkdir home
+        clean=(env -i PATH="$PATH" HOME="$dir/home" LC_ALL=C TZ=UTC
+            SOURCE_DATE_EPOCH="$epoch"
+            RUSTFLAGS="--remap-path-prefix=$dir=/veyra")
+        "${clean[@]}" cargo build --release --locked --offline
+        if [[ $pass == first ]]; then
+            "${clean[@]}" cargo test --release --locked --offline
+        fi
+        bin=target/release/veyra
+        [[ $("$bin" --version) == "Veyra $version" ]]
+        "$bin" check examples/buffer.vy
+        [[ $("${clean[@]}" "$bin" run examples/buffer.vy) == 31 ]]
+    )
+done
+cmp "$tmp/first/target/release/veyra" "$tmp/second/target/release/veyra"
+out="build/veyra-$version-$host-$commit"
+mkdir -p build
+mkdir "$out"
+cp "$tmp/first/target/release/veyra" "$out/"
+{
+    echo "commit=$commit"
+    echo "version=$version"
+    echo "profile=release"
+    echo "run=${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-local}"
+    sha256sum Cargo.lock rust-toolchain.toml
+    rustc -vV
+    cargo -V
+    cc --version
+    ld --version
+    cat /etc/os-release
+} > "$out/provenance.txt"
+(cd "$out" && sha256sum veyra provenance.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+echo "$out"
