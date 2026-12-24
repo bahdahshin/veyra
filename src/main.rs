@@ -46,7 +46,13 @@ fn compile(code: &str, object: bool, output: &Path) -> Result<(), String> {
     let temp = Temporary::new().map_err(|e| e.to_string())?;
     let input = temp.0.join("program.rs");
     fs::write(&input, code).map_err(|e| e.to_string())?;
-    let built = temp.0.join(if object { "program.o" } else { "program" });
+    // Windows linkers can append .exe to an extensionless output path.
+    // Use the host extension internally, preserving the caller's exact -o path.
+    let built = temp.0.join("program").with_extension(if object {
+        "o"
+    } else {
+        env::consts::EXE_EXTENSION
+    });
     let mut command = Command::new(compiler());
     command.args([
         "--edition=2021",
@@ -87,21 +93,45 @@ fn compile(code: &str, object: bool, output: &Path) -> Result<(), String> {
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    let publish = (|| -> std::io::Result<()> {
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&stage)?;
-        f.write_all(&fs::read(&built)?)?;
-        fs::set_permissions(&stage, fs::metadata(&built)?.permissions())?;
-        fs::rename(&stage, output)
-    })();
-    if let Err(e) = publish {
-        let _ = fs::remove_file(&stage);
-        return Err(format!("cannot publish output: {e}"));
-    }
-    Ok(())
+    publish(&built, &stage, output, std::thread::sleep)
+        .map_err(|e| format!("cannot publish output: {e}"))
 }
+
+fn publish(
+    built: &Path,
+    stage: &Path,
+    output: &Path,
+    mut wait: impl FnMut(std::time::Duration),
+) -> std::io::Result<()> {
+    // Only clean up a stage that this invocation successfully created.
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(stage)?;
+    let result = (|| {
+        f.write_all(&fs::read(built)?)?;
+        drop(f);
+        fs::set_permissions(stage, fs::metadata(built)?.permissions())?;
+        // Windows can briefly keep a just-exited executable locked.
+        // Retry only access denied and sharing violations, never unlinking output.
+        if cfg!(windows) {
+            for delay_ms in [10, 20, 40, 80, 160] {
+                match fs::rename(stage, output) {
+                    Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) => {
+                        wait(std::time::Duration::from_millis(delay_ms));
+                    }
+                    result => return result,
+                }
+            }
+        }
+        fs::rename(stage, output)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(stage);
+    }
+    result
+}
+
 fn same_file(input: &Path, output: &Path) -> bool {
     if let (Ok(a), Ok(b)) = (fs::canonicalize(input), fs::canonicalize(output)) {
         if a == b {
@@ -216,7 +246,10 @@ fn run() -> Result<u8, String> {
         "run" => {
             let code = backend::emit(&program, Mode::Hosted).map_err(|e| e.to_string())?;
             let temp = Temporary::new().map_err(|e| e.to_string())?;
-            let bin = temp.0.join("executable");
+            let bin = temp
+                .0
+                .join("executable")
+                .with_extension(env::consts::EXE_EXTENSION);
             compile(&code, false, &bin)?;
             let status = Command::new(&bin).status().map_err(|e| e.to_string())?;
             return Ok(status.code().unwrap_or(1).clamp(0, 255) as u8);
@@ -245,5 +278,83 @@ fn main() -> ExitCode {
             eprintln!("{e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod publication_tests {
+    use super::*;
+
+    fn fixture() -> (Temporary, PathBuf, PathBuf, PathBuf) {
+        let dir = Temporary::new().unwrap();
+        let built = dir.0.join("built");
+        let stage = dir.0.join("stage");
+        let output = dir.0.join("output");
+        fs::write(&built, b"new").unwrap();
+        fs::write(&output, b"old").unwrap();
+        (dir, built, stage, output)
+    }
+
+    #[test]
+    fn stage_collision_preserves_both_files() {
+        let (_dir, built, stage, output) = fixture();
+        fs::write(&stage, b"unrelated").unwrap();
+        let err = publish(&built, &stage, &output, |_| panic!("unexpected retry")).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(stage).unwrap(), b"unrelated");
+        assert_eq!(fs::read(output).unwrap(), b"old");
+    }
+
+    #[test]
+    fn missing_destination_directory_does_not_retry() {
+        let (dir, built, stage, _) = fixture();
+        let missing = dir.0.join("missing").join("output");
+        let err = publish(&built, &stage, &missing, |_| panic!("unexpected retry")).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+        assert!(!stage.try_exists().unwrap());
+    }
+
+    #[cfg(windows)]
+    fn lock_output(output: &Path) -> fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Allow reads, but deny delete sharing so the rename must fail.
+        OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(output)
+            .unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn persistent_lock_exhausts_retries_and_preserves_output() {
+        let (_dir, built, stage, output) = fixture();
+        let _lock = lock_output(&output);
+        let mut delays = Vec::new();
+        let err = publish(&built, &stage, &output, |delay| {
+            delays.push(delay.as_millis())
+        })
+        .unwrap_err();
+        assert!(matches!(err.raw_os_error(), Some(5 | 32)));
+        assert_eq!(delays, [10, 20, 40, 80, 160]);
+        assert_eq!(fs::read(output).unwrap(), b"old");
+        assert!(!stage.try_exists().unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn transient_lock_retries_then_replaces_output() {
+        let (_dir, built, stage, output) = fixture();
+        let mut lock = Some(lock_output(&output));
+        publish(&built, &stage, &output, |delay| {
+            assert_eq!(delay.as_millis(), 10);
+            assert_eq!(fs::read(&output).unwrap(), b"old");
+            assert_eq!(fs::read(&stage).unwrap(), b"new");
+            drop(lock.take().unwrap());
+        })
+        .unwrap();
+        assert!(lock.is_none());
+        assert_eq!(fs::read(output).unwrap(), b"new");
+        assert!(!stage.try_exists().unwrap());
     }
 }
