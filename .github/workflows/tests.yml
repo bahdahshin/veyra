@@ -12,13 +12,26 @@ jobs:
   test:
     # The freestanding integration tests require Linux x86-64.
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        rust: [pinned, minimum]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
       - name: Set up Rust from rust-toolchain.toml
+        if: matrix.rust == 'pinned'
         run: rustup toolchain install
+
+      - name: Select minimum Rust for Cargo and native code generation
+        if: matrix.rust == 'minimum'
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$version"
+          if [[ "$version" == *.* && "$version" != *.*.* ]]; then version="$version.0"; fi
+          rustup toolchain install "$version" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$version" >> "$GITHUB_ENV"
 
       - name: Build
         run: ./dev build --offline --locked

@@ -16,7 +16,8 @@ Haskell replacement, or a fully verified compiler.
 
 ## Build and use
 
-Requires the pinned Rust toolchain in `rust-toolchain.toml` and its host linker.
+For end users, see [Installation and supported hosts](docs/installation.md).
+For development, use the toolchain in `rust-toolchain.toml` and its host linker.
 There are no Cargo dependencies to fetch. In this workspace, Rust was installed
 with official rustup under `/workspace/.veyra-tools`; shell profiles and permanent
 system settings were not changed. `dev` and `veyra` activate those tools only for
