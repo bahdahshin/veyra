@@ -357,6 +357,26 @@ fn failed_verification_emits_nothing() {
     }
 }
 #[test]
+fn build_publishes_only_the_exact_requested_path() {
+    let t = Temp::new();
+    let source = t.0.join("input.vy");
+    fs::write(&source, include_str!("../examples/arithmetic.vy")).unwrap();
+    let dir = t.0.join("output dir");
+    fs::create_dir(&dir).unwrap();
+    for name in ["native", "with spaces", "explicit.exe", "with spaces.exe"] {
+        let output = dir.join(name);
+        ok(&cli(&["build", path(&source), "-o", path(&output)]));
+        assert!(fs::metadata(&output).unwrap().len() > 0);
+        let files: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(files, [std::ffi::OsString::from(name)]);
+        fs::remove_file(output).unwrap();
+    }
+}
+
+#[test]
 fn preserve_source_and_previous_artifact_on_failure() {
     let t = Temp::new();
     let p = t.0.join("test.vy");
@@ -486,12 +506,31 @@ fn finite_work_can_exceed_the_reference_budget() {
     rejects(&source, "budget exhausted");
 }
 
-#[test]
-fn execution_reference_example() {
-    let doc = include_str!("../docs/execution.md");
+fn markdown_example(doc: &str) -> String {
+    let doc = doc.replace("\r\n", "\n");
     let (_, rest) = doc.split_once("```veyra\n").unwrap();
     let (source, _) = rest.split_once("\n```").unwrap();
-    let program = accepts(source);
+    source.to_owned()
+}
+
+#[test]
+fn markdown_examples_accept_lf_and_crlf() {
+    for doc in [
+        include_str!("../docs/execution.md"),
+        include_str!("../docs/proofs-and-native.md"),
+    ] {
+        let lf = doc.replace("\r\n", "\n");
+        assert_eq!(
+            markdown_example(&lf),
+            markdown_example(&lf.replace('\n', "\r\n"))
+        );
+    }
+}
+
+#[test]
+fn execution_reference_example() {
+    let source = markdown_example(include_str!("../docs/execution.md"));
+    let program = accepts(&source);
     assert!(program.reports[0].contains("256 cases"));
     assert_eq!(program.reference_output().unwrap(), b"42\n");
 
@@ -735,20 +774,14 @@ fn objects_reject_output_and_false_proofs_before_publication() {
     assert!(!obj.exists());
 }
 
-fn proof_example() -> &'static str {
-    include_str!("../docs/proofs-and-native.md")
-        .split_once("```veyra\n")
-        .unwrap()
-        .1
-        .split_once("\n```")
-        .unwrap()
-        .0
+fn proof_example() -> String {
+    markdown_example(include_str!("../docs/proofs-and-native.md"))
 }
 
 #[test]
 fn proof_example_erases_only_the_claim() {
     let source = proof_example();
-    let program = accepts(source);
+    let program = accepts(&source);
     assert!(program.reports[0].contains("256 cases"));
     let ordinary = accepts(source.split_once("proof first").unwrap().0);
     for mode in [Mode::Hosted, Mode::Freestanding] {
