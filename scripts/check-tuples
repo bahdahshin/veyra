@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Verify the ordinal lemma separately from the executable visitor checks.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+model=proofs/tuples.smt2
+result=$(z3 -T:15 "$model")
+if [[ $result != $'sat\nsat\nunsat' ]]; then
+    echo "Expected feasible binder domains and no rank violation, got $result" >&2
+    exit 1
+fi
+
+# Require concrete countermodels for a duplicated rank and a dropped boundary.
+counterexample() {
+    local answer
+    answer=$(sed "$1" "$model" | z3 -T:15 -in)
+    if [[ $answer != $'sat\nsat\nsat' ]]; then
+        echo "Missing counterexample for $2: $answer" >&2
+        exit 1
+    fi
+}
+counterexample 's/(+ (scale p) x)/(scale p)/' 'ignored final binder'
+counterexample 's/(<= total 65536)/(< total 65536)/' 'rejected maximum domain'
+echo 'Tuple rank, order and bounds checked for both binder types.'

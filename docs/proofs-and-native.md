@@ -40,6 +40,8 @@ then evaluates each proof declaration in order over every assignment
 until failure. See [bounded evaluation](execution.md#bounded-evaluation-and-proofs)
 for enumeration order, the fresh 1,000,000 visits per case and depth 768
 limit. The CLI applies these rules before execution or emission.
+The [assignment enumeration proof](tuples.md) covers the order and
+completeness of the finite domains and states its implementation assumptions.
 
 | Observation | Conclusion |
 | --- | --- |
