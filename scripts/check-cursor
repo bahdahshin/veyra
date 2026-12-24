@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Check only the pinned, out-of-line x86-64 Parser::pop frame.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LC_ALL=C
+target=$(mktemp -d)
+trap 'rm -rf "$target"' EXIT
+CARGO_TARGET_DIR="$target" ./dev build --release --offline --locked --lib
+objdump -drw "$target/release/libveyra.rlib" > "$target/disassembly"
+# Keep instruction bytes through ret, including both branch displacements.
+# Record relocations too: the call bytes alone cannot identify the callee.
+awk -F '\t' '
+/^[0-9a-f]+ <_R[^ ]*5veyraNt[^ ]*6Parser3pop>:/ { active=1; functions++; next }
+active {
+    if (NF < 3) exit 1
+    gsub(/ /,"",$1); gsub(/ /,"",$2)
+    print $1, $2
+    for (j=4; j<=NF; ++j) print $j
+    if ($3 == "ret") { active=0; returns++ }
+}
+END { if (functions != 1 || returns != 1) exit 1 }
+' "$target/disassembly" > "$target/frame"
+diff -u proofs/pop.x86_64 "$target/frame"
+# Check the two direct callers' stack reservation and argument setup.
+awk -F '\t' '
+/^[0-9a-f]+ </ { fn=$0; sub(/^.*6Parser/, "", fn); sub(/>:.*/, "", fn); reserve="" }
+{
+    gsub(/ /,"",$1); gsub(/ /,"",$2)
+    if ($1=="a:") reserve=$2
+    if (/6Parser3pop-0x4$/) print fn, reserve, dest, src, $1, $2, $4
+    dest=src; src=$2
+}
+' "$target/disassembly" > "$target/calls"
+diff -u - "$target/calls" <<'CALLS'
+2ty 4881ec28010000 488d7c2460 4c89fe 1ba: e800000000 1bb: R_X86_64_PLT32
+4expr 4881ec78040000 488dbc2480000000 4c89fe efa: e800000000 efb: R_X86_64_PLT32
+CALLS
+result=$(z3 -T:30 proofs/pop.smt2)
+if [[ $result != $'sat\nsat\nunsat' ]]; then
+    echo "Unexpected proof result: $result" >&2
+    exit 1
+fi
+echo 'Parser::pop frame matches. Entry feasible, no counterexample under the frame contract.'
