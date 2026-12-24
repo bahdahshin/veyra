@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 fail() { echo "$*" >&2; exit 1; }
-[[ -z $(git status --porcelain) ]] || fail "Use a clean checkout"
+status=$(git status --porcelain --untracked-files=normal)
+[[ -z $status ]] || fail "Use a clean checkout"
 commit=$(git rev-parse HEAD)
 epoch=$(git show -s --format=%ct "$commit")
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)

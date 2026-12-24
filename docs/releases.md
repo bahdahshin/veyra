@@ -1,0 +1,62 @@
+# Release candidates
+
+[Installation](installation.md) remains source-based. The Release candidate
+workflow runs on pull requests, manual dispatch and pushes of `v*` tags.
+It stages a compiler for review for 14 days with read-only repository
+permissions. It never publishes a GitHub Release or changes a tag.
+
+## Rebuild and inspect
+
+Start in a clean Git checkout of the exact commit on x86-64 GNU/Linux.
+Use Ubuntu 24.04 as the CI reference, with Git, Bash, GNU coreutils,
+build-essential, binutils and the minimal Rust toolchain pinned in
+`rust-toolchain.toml` already available on PATH. From the root run:
+
+```sh
+scripts/check-launcher
+scripts/release
+```
+
+The launcher test edits only a temporary copy. The build rejects dirty
+checkouts and exports HEAD twice into fresh directories with empty homes,
+independent targets and no inherited Cargo settings. It runs
+`cargo build --release --locked --offline`, remaps source paths, sets the
+commit timestamp as SOURCE_DATE_EPOCH, runs the release suite once and
+checks both compilers against the package version and buffer example.
+A byte mismatch stops staging. Existing output directories are never reused.
+
+In the printed directory under `build/`, or the corresponding extracted
+Actions artifact, run `sha256sum -c SHA256SUMS`. Check the source commit
+and run URL in `provenance.txt` against the trusted Actions run. For PRs
+the checkout can be a synthetic merge commit. Check the recorded Cargo.lock
+and toolchain file hashes against that checkout. Restore executable permission
+with `chmod +x veyra` after artifact extraction. The native backend still
+requires user-managed Rust.
+
+Compare the **veyra** digest between independent builds. Expect identical
+bytes with the same source, tools, system libraries and runner image.
+Runner images can change. Compare recorded Rust, Cargo, OS and linker
+versions and investigate mismatches before promotion. No guarantee extends
+to different hosts, metadata, archive bytes or generated user programs.
+Checksums detect corruption. They provide no signature or independent
+attestation of origin.
+
+## Maintainer checklist
+
+1. Classify each change under the [compatibility rules](conformance.md).
+   Record affected revisions, targets, changed limits, proof implications
+   and migration examples in the unreleased changelog. Disclose CLI, Rust
+   API, ABI and toolchain changes separately. Before 1.0, label breaking
+   changes explicitly and bump the minor version after a published baseline.
+2. Run old and new conformance cases and explain changed outcomes. Review
+   deprecations and safety corrections. Synchronize Cargo.toml, Cargo.lock,
+   CLI and documentation versions. Replace the unreleased heading with
+   exactly `## X.Y.Z` and record the date below it.
+3. Require green minimum, pinned and release checks. After review, tag the
+   approved commit `vX.Y.Z`. Tag builds reject a mismatched version or
+   unfinished heading. Verify the tag run and independently rebuild before
+   announcing the source revision. Retain the run URL, manifest and hashes
+   with the release record beyond CI retention.
+4. For a faulty release, document the impact and last known good revision.
+   Issue a new version and tag, never move an existing tag. Open the next
+   unreleased changelog section and update the compatibility baseline.

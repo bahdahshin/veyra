@@ -11,4 +11,4 @@
 - Keep hosted and freestanding backend tests. Do not claim kernel readiness or
   general correctness from finite checks. Document changes to semantics/limits.
 - Keep Cargo.toml, Cargo.lock, CLI and documentation version labels consistent.
-  No released compatibility baseline or release automation exists yet.
+  Follow docs/releases.md for candidates. No released baseline exists yet.
