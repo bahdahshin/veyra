@@ -1,0 +1,20 @@
+#!/bin/sh
+# Exercise source changes in a private copy, including a failed rebuild.
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git checkout-index --all --prefix="$tmp/"
+cd "$tmp"
+export CARGO_TARGET_DIR="$tmp/target"
+VEYRA_PROFILE=release ./veyra --version
+# A valid but obsolete release binary must never mask a source edit.
+sed -i 's/Veyra {VERSION}/Changed {VERSION}/g' src/main.rs
+test "$(./veyra --version)" = "Changed $(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"
+VEYRA_PROFILE=release ./veyra --version | grep '^Changed '
+echo 'compile_error!("launcher regression probe");' >> src/main.rs
+if VEYRA_PROFILE=release ./veyra --version 2>error.log; then
+    echo 'Ran stale release after a failed build' >&2
+    exit 1
+fi
+grep -q 'launcher regression probe' error.log

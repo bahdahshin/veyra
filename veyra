@@ -9,11 +9,10 @@ if [ -x /workspace/.veyra-tools/cargo/bin/rustc ]; then
     PATH="$CARGO_HOME/bin:$PATH"
     export PATH
 fi
-if [ -x "$root/target/release/veyra" ]; then
-    exec "$root/target/release/veyra" "$@"
-fi
-if [ -x "$root/target/debug/veyra" ]; then
-    exec "$root/target/debug/veyra" "$@"
-fi
-printf '%s\n' 'Veyra is not built. From the repository root run: ./dev build --offline' >&2
-exit 1
+# Let Cargo check freshness. Preserve the caller's directory for relative paths.
+set -- --manifest-path "$root/Cargo.toml" --bin veyra -- "$@"
+case ${VEYRA_PROFILE:-debug} in
+    debug)   exec cargo run --quiet --locked --offline "$@" ;;
+    release) exec cargo run --quiet --locked --offline --release "$@" ;;
+    *) echo 'VEYRA_PROFILE must be debug or release' >&2; exit 2 ;;
+esac

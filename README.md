@@ -44,10 +44,11 @@ execution. Both produce `31` followed by a newline for the buffer example.
 program execution does not interpret the source. It retains the prototype's
 per-execution budget; native executables do not use that budget.
 
-To build an optimized compiler use `./dev build --release --offline`. The launcher
-prefers `target/release/veyra` if present; rebuild that configuration after edits,
-or remove that generated executable to use the debug compiler. The compiler
-binary can also run directly, with `rustc` on PATH or `VEYRA_RUSTC` set explicitly.
+The checkout launcher runs Cargo offline with the lockfile and defaults to debug.
+Use `VEYRA_PROFILE=release ./veyra --version` for an optimized build. Both
+profiles check freshness before running and stop on build failure. Direct
+binaries skip this check and need `rustc` on PATH or `VEYRA_RUSTC` for native
+compilation. See [release builds and compatibility](docs/releases.md).
 Create output directories first. Builds publish artifacts only after success;
 on failure, a pre-existing output remains unchanged. Always check the exit code.
 

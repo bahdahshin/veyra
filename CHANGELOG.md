@@ -2,6 +2,9 @@
 
 ## 0.0.2 — unreleased
 
+- Build and compare clean release candidates with recorded provenance (BAH-68).
+  The checkout launcher now requires Cargo and defaults to debug. Select an
+  optimized build with `VEYRA_PROFILE=release`. Language behavior is unchanged.
 - Protect checked programs and syntax trees against external construction and
   mutation. Recheck standalone verifier inputs (BAH-81). See the
   [Rust API migration notes](docs/proofs-and-native.md#checked-programs-in-the-rust-api).
