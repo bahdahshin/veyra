@@ -598,42 +598,177 @@ fn require(actual: &Type, expected: &Type, t: &Token) -> Result<()> {
     }
 }
 type Types = BTreeMap<String, Type>;
-fn infer(e: &mut Expr, env: &Types, depth: usize) -> Result<Type> {
-    if depth > 768 {
-        return Err(syntax(
-            &e.token,
-            "typechecking depth limit exceeded; no verification result",
-        ));
+// Each Visit leaves one type on the value stack. Schedule checks in reverse
+// order so errors and annotations follow the same left-to-right traversal.
+fn infer(root: &mut Expr, env: &mut Types) -> Result<Type> {
+    enum Task<'a> {
+        Visit(&'a mut Expr, usize),
+        Annotate(&'a mut Option<Type>),
+        Expect(Type, Token),
+        Bind(&'a str),
+        Unbind(&'a str),
+        Branches(Token),
+        Binary(&'a str, &'a Token),
+        Call(&'a mut [Expr], &'a Token, usize),
+        CheckBuffer(&'a Token),
+        Yield(Type),
     }
-    let e = &mut e.0;
-    let t = &e.token;
-    let ty=match &mut e.kind {
-        Kind::Print(_)=>return Err(error(t,"print is forbidden in pure functions and proofs","Only fn main() -> unit { print(\"literal\") } can output; it is not callable.")),
-        Kind::Literal(_,ty)=>ty.clone(),
-        Kind::Name(name)=>env.get(name).cloned().ok_or_else(||error(t,format!("unknown name '{name}'"),"Use an earlier pure function or a local binding. Recursion, forward references, and calling output main or proof names are unsupported."))?,
-        Kind::Buffer(values)=>{if values.len()>256{return Err(syntax(t,"buffer length exceeds 256"));}for v in values.iter_mut(){let ty=infer(v,env,depth+1)?;require(&ty,&Type::U8,&v.token)?;}Type::Buffer(values.len())},
-        Kind::Let(name,val,body)=>{if env.contains_key(name){return Err(syntax(t,format!("duplicate or shadowed name '{name}'")));}let ty=infer(val,env,depth+1)?;let mut local=env.clone();local.insert(name.clone(),ty);infer(body,&local,depth+1)?},
-        Kind::If(c,y,n)=>{require(&infer(c,env,depth+1)?,&Type::Bool,&c.token)?;let ty=infer(y,env,depth+1)?;require(&infer(n,env,depth+1)?,&ty,&n.token)?;ty},
-        Kind::Not(v)=>{require(&infer(v,env,depth+1)?,&Type::Bool,t)?;Type::Bool},
-        Kind::Binary(op,l,r)=>{
-            let lt=infer(l,env,depth+1)?;let rt=infer(r,env,depth+1)?;require(&rt,&lt,t)?;
-            match op.as_str(){"&&"|"||"=>require(&lt,&Type::Bool,t)?,"=="|"!="=>{if !lt.numeric()&&lt!=Type::Bool{return Err(syntax(t,"equality requires scalar operands"));}},_=>{if !lt.numeric(){return Err(syntax(t,"arithmetic and ordering require unsigned integers"));}}}
-            if matches!(op.as_str(),"+"|"-"|"*"|"/"|"%"){lt}else{Type::Bool}
-        },
-        Kind::Call(f,args)=>{
-            if matches!(&f.kind,Kind::Name(name) if name=="get") {
-                if args.len()!=2{return Err(syntax(t,"get expects a buffer and a u32 index"));}
-                if !matches!(infer(&mut args[0],env,depth+1)?,Type::Buffer(_)){return Err(syntax(t,"get expects a byte buffer"));}
-                require(&infer(&mut args[1],env,depth+1)?,&Type::U32,&args[1].token)?;Type::U8
-            }else{
-                let ft=infer(f,env,depth+1)?;let Type::Fn(params,result)=ft else{return Err(syntax(t,"attempted to call a non-function"));};
-                if params.len()!=args.len(){return Err(error(t,"wrong number of arguments",format!("Expected {} arguments; supply one value of each declared parameter type.",params.len())));}
-                for (arg,expected) in args.iter_mut().zip(params){let ty=infer(arg,env,depth+1)?;require(&ty,&expected,&arg.token)?;}*result
+    use Task::*;
+    let mut work = vec![Visit(root, 0)];
+    let mut values: Vec<Type> = Vec::new();
+    while let Some(task) = work.pop() {
+        match task {
+            Visit(expr, depth) => {
+                let ExprView { token: t, kind, ty } = &mut expr.0;
+                if depth > 768 {
+                    return Err(syntax(
+                        t,
+                        "typechecking depth limit exceeded; no verification result",
+                    ));
+                }
+                work.push(Annotate(ty));
+                let next = depth + 1;
+                match kind {
+                    Kind::Print(_) => {
+                        return Err(error(
+                            t,
+                            "print is forbidden in pure functions and proofs",
+                            "Only fn main() -> unit { print(\"literal\") } can output; it is not callable.",
+                        ));
+                    }
+                    Kind::Literal(_, ty) => values.push(ty.clone()),
+                    Kind::Name(name) => {
+                        let ty = env.get(name).ok_or_else(|| {
+                            error(
+                                t,
+                                format!("unknown name '{name}'"),
+                                "Use an earlier pure function or a local binding. \
+                                 Recursion, forward references, and calling output main or proof names are unsupported.",
+                            )
+                        })?;
+                        values.push(ty.clone());
+                    }
+                    Kind::Buffer(items) => {
+                        if items.len() > 256 {
+                            return Err(syntax(t, "buffer length exceeds 256"));
+                        }
+                        work.push(Yield(Type::Buffer(items.len())));
+                        for item in items.iter_mut().rev() {
+                            work.push(Expect(Type::U8, item.token.clone()));
+                            work.push(Visit(item, next));
+                        }
+                    }
+                    Kind::Let(name, val, body) => {
+                        if env.contains_key(name) {
+                            return Err(syntax(t, format!("duplicate or shadowed name '{name}'")));
+                        }
+                        work.push(Unbind(name));
+                        work.push(Visit(body, next));
+                        work.push(Bind(name));
+                        work.push(Visit(val, next));
+                    }
+                    Kind::If(c, y, n) => {
+                        work.push(Branches(n.token.clone()));
+                        work.push(Visit(n, next));
+                        work.push(Visit(y, next));
+                        work.push(Expect(Type::Bool, c.token.clone()));
+                        work.push(Visit(c, next));
+                    }
+                    Kind::Not(v) => {
+                        work.push(Yield(Type::Bool));
+                        work.push(Expect(Type::Bool, t.clone()));
+                        work.push(Visit(v, next));
+                    }
+                    Kind::Binary(op, l, r) => {
+                        work.push(Binary(op, t));
+                        work.push(Visit(r, next));
+                        work.push(Visit(l, next));
+                    }
+                    Kind::Call(f, args) => {
+                        if matches!(&f.kind, Kind::Name(name) if name == "get") {
+                            let [buffer, index] = args.as_mut_slice() else {
+                                return Err(syntax(t, "get expects a buffer and a u32 index"));
+                            };
+                            work.push(Yield(Type::U8));
+                            work.push(Expect(Type::U32, index.token.clone()));
+                            work.push(Visit(index, next));
+                            work.push(CheckBuffer(t));
+                            work.push(Visit(buffer, next));
+                        } else {
+                            work.push(Call(args, t, next));
+                            work.push(Visit(f, next));
+                        }
+                    }
+                }
             }
-        },
-    };
-    e.ty = Some(ty.clone());
-    Ok(ty)
+            Annotate(slot) => *slot = values.last().cloned(),
+            Yield(ty) => values.push(ty),
+            Expect(expected, t) => require(&values.pop().unwrap(), &expected, &t)?,
+            Bind(name) => {
+                env.insert(name.to_owned(), values.pop().unwrap());
+            }
+            Unbind(name) => {
+                env.remove(name);
+            }
+            Branches(t) => {
+                let other = values.pop().unwrap();
+                require(&other, values.last().unwrap(), &t)?;
+            }
+            Binary(op, t) => {
+                let rt = values.pop().unwrap();
+                let lt = values.pop().unwrap();
+                require(&rt, &lt, t)?;
+                match op {
+                    "&&" | "||" => require(&lt, &Type::Bool, t)?,
+                    "==" | "!=" => {
+                        if !lt.numeric() && lt != Type::Bool {
+                            return Err(syntax(t, "equality requires scalar operands"));
+                        }
+                    }
+                    _ => {
+                        if !lt.numeric() {
+                            return Err(syntax(
+                                t,
+                                "arithmetic and ordering require unsigned integers",
+                            ));
+                        }
+                    }
+                }
+                values.push(if matches!(op, "+" | "-" | "*" | "/" | "%") {
+                    lt
+                } else {
+                    Type::Bool
+                });
+            }
+            CheckBuffer(t) => {
+                if !matches!(values.pop().unwrap(), Type::Buffer(_)) {
+                    return Err(syntax(t, "get expects a byte buffer"));
+                }
+            }
+            Call(args, t, depth) => {
+                let Type::Fn(params, result) = values.pop().unwrap() else {
+                    return Err(syntax(t, "attempted to call a non-function"));
+                };
+                if params.len() != args.len() {
+                    return Err(error(
+                        t,
+                        "wrong number of arguments",
+                        format!(
+                            "Expected {} arguments; supply one value of each declared parameter type.",
+                            params.len()
+                        ),
+                    ));
+                }
+                work.push(Yield(*result));
+                for (arg, expected) in args.iter_mut().zip(params).rev() {
+                    work.push(Expect(expected, arg.token.clone()));
+                    work.push(Visit(arg, depth));
+                }
+            }
+        }
+    }
+    debug_assert_eq!(values.len(), 1);
+    Ok(values.pop().unwrap())
 }
 pub fn typecheck(defs: &mut [Definition]) -> Result<()> {
     let mut env = Types::new();
@@ -665,7 +800,7 @@ pub fn typecheck(defs: &mut [Definition]) -> Result<()> {
             d.body.0.ty = Some(Type::Unit);
             continue;
         }
-        require(&infer(&mut d.body, &local, 0)?, &d.result, &d.body.token)?;
+        require(&infer(&mut d.body, &mut local)?, &d.result, &d.body.token)?;
         if d.proof {
             let mut cases = 1;
             for (_, ty) in &d.params {
