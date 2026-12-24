@@ -35,7 +35,7 @@ for pass in first second; do
             RUSTFLAGS="--remap-path-prefix=$dir=/veyra")
         "${clean[@]}" cargo build --release --locked --offline
         if [[ $pass == first ]]; then
-            "${clean[@]}" cargo test --release --locked --offline
+            "${clean[@]}" cargo test --release --locked --offline --no-fail-fast
         fi
         bin=target/release/veyra
         [[ $("$bin" --version) == "Veyra $version" ]]

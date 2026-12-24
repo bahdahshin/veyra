@@ -1,9 +1,11 @@
 # Release candidates
 
-[Installation](installation.md) remains source-based. The Release candidate
-workflow runs on pull requests, manual dispatch and pushes of `v*` tags.
-It stages a compiler for review for 14 days with read-only repository
-permissions. It never publishes a GitHub Release or changes a tag.
+[Installation](installation.md) remains source-based. The `candidate` job
+in the [Tests workflow](../.github/workflows/tests.yml) runs the launcher
+and release checks on every CI run. Pull requests, manual dispatches and
+pushes of `v*` tags also stage a compiler for review for 14 days with
+read-only repository permissions. The job never publishes a GitHub Release
+or changes a tag.
 
 ## Rebuild and inspect
 
@@ -52,7 +54,7 @@ attestation of origin.
    deprecations and safety corrections. Synchronize Cargo.toml, Cargo.lock,
    CLI and documentation versions. Replace the unreleased heading with
    exactly `## X.Y.Z` and record the date below it.
-3. Require green minimum, pinned and release checks. After review, tag the
+3. Require green minimum, pinned, cursor and candidate checks. After review, tag the
    approved commit `vX.Y.Z`. Tag builds reject a mismatched version or
    unfinished heading. Verify the tag run and independently rebuild before
    announcing the source revision. Retain the run URL, manifest and hashes
