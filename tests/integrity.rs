@@ -5,6 +5,18 @@ use veyra::{
 };
 
 #[test]
+fn revalidate_maximum_chain_on_worker_stack() {
+    let source = format!("fn main()->u32{{0{}}} proof ok(){{true}}", "+1".repeat(256));
+    let p = Program::load(&source).unwrap();
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || assert_eq!(verify(&p.defs, MAX_STEPS).unwrap(), p.reports))
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn raw_verification_enforces_the_whole_typecheck() {
     for (source, expected) in [
         ("proof p(x:u32){true}", "complete bool and u8"),
