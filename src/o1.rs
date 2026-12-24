@@ -145,3 +145,33 @@ fn single_ascii_escape() {
         assert_eq!(decode_string(&tokens[0]).ok(), expected.map(|x| x.to_string()));
     }
 }
+
+#[test]
+fn cursor_reborrows_and_owned_results() {
+    for source in ["", "first", "first second"] {
+        let mut parser = super::Parser {
+            tokens: lex(source).unwrap(),
+            i: 0,
+        };
+        let mut retained = Vec::new();
+        let last = parser.tokens.len() - 1;
+        for step in 0..=last + 2 {
+            let index = step.min(last);
+            let expected = &parser.tokens[index];
+            assert!(std::ptr::eq(parser.peek(), expected));
+            assert!(std::ptr::eq(parser.peek(), parser.peek()));
+            let diagnostic = super::syntax(parser.peek(), "cursor test");
+            let mut popped = parser.pop();
+            popped.text.push('!');
+            assert_eq!(parser.tokens[index].text, diagnostic.token.text);
+            assert_eq!(parser.i, (index + 1).min(last));
+            retained.push((popped, diagnostic.token));
+        }
+        drop(parser);
+        for (mut popped, saved) in retained {
+            assert_eq!(popped.text.pop(), Some('!'));
+            assert_eq!(popped.text, saved.text);
+            assert_eq!((popped.line, popped.column), (saved.line, saved.column));
+        }
+    }
+}

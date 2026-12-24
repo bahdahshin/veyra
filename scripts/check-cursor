@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Check the pinned x86-64 Parser::pop and its two direct caller paths.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LC_ALL=C
+target=$(mktemp -d)
+trap 'rm -rf "$target"' EXIT
+unset CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS="--remap-path-prefix=$PWD=/veyra"
+RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+export RUSTUP_TOOLCHAIN
+./dev --version
+z3 --version
+objdump --version | sed -n '1p'
+for pass in first second; do
+    CARGO_TARGET_DIR="$target/$pass" ./dev build --release --offline --locked --lib
+done
+lib="$target/first/release/libveyra.rlib"
+cmp "$lib" "$target/second/release/libveyra.rlib"
+objdump -drw "$lib" > "$target/disassembly"
+# Keep instruction bytes through ret, including both branch displacements.
+# Record relocations too: the call bytes alone cannot identify the callee.
+awk -F '\t' '
+/^[0-9a-f]+ <_R[^ ]*5veyraNt[^ ]*6Parser3pop>:/ { active=1; functions++; next }
+active {
+    if (NF < 3) exit 1
+    gsub(/ /,"",$1); gsub(/ /,"",$2)
+    print $1, $2
+    for (j=4; j<=NF; ++j) print $j
+    if ($3 == "ret") { active=0; returns++ }
+}
+END { if (functions != 1 || returns != 1) exit 1 }
+' "$target/disassembly" > "$target/frame"
+diff -u proofs/pop.x86_64 "$target/frame"
+objdump -r "$lib" > "$target/relocations"
+awk -f proofs/callers.awk "$target/relocations" "$target/disassembly" > "$target/callers"
+diff -u proofs/callers.x86_64 "$target/callers"
+result=$(z3 -T:30 proofs/pop.smt2)
+if [[ $result != $'sat\nsat\nunsat' ]]; then
+    echo "Unexpected proof result: $result" >&2
+    exit 1
+fi
+# Guard against vacuity and accidentally dropping individual goals.
+counterexample() {
+    sed "$1" proofs/pop.smt2 > "$target/mutant.smt2"
+    if [[ $(z3 -T:30 "$target/mutant.smt2") != $'sat\nsat\nsat' ]]; then
+        echo "Expected a counterexample for $2" >&2
+        exit 1
+    fi
+}
+counterexample 's/Ptr r15)$/Ptr (ptr Exposed receiver))/' 'lost receiver provenance'
+counterexample 's/(ite ty 96 128)/(ite ty 80 128)/' 'overlapping result'
+counterexample 's/(ite ty (step second) second)/(ite ty second second)/' 'skipped expect'
+counterexample 's/(- entry-sp (\* 6 8))/(- entry-sp (* 5 8))/' 'missing stack save'
+echo 'Reproduced library and caller paths. Both entries feasible. No modeled violation.'
