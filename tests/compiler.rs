@@ -183,6 +183,62 @@ fn expression_chain_binary_boundary() {
     assert_eq!(error.token.column, prefix.len() + 1);
 }
 #[test]
+fn binary_chain_preserves_limits_and_short_circuiting() {
+    let p = accepts("fn main()->u32{10-3-2}");
+    let body = &p.entry().unwrap().body;
+    let env = veyra::Values::new();
+    let mut ev = veyra::Evaluator::new(&p.defs);
+    ev.limit = 5;
+    assert!(matches!(
+        ev.eval(body, &env, 766).unwrap(),
+        veyra::Value::Scalar(5)
+    ));
+    assert_eq!(ev.steps, 5);
+
+    for (depth, budget, expected) in [(767, 5, "nesting limit"), (766, 2, "budget exhausted")] {
+        let mut ev = veyra::Evaluator::new(&p.defs);
+        ev.limit = budget;
+        let err = ev.eval(body, &env, depth).unwrap_err();
+        assert!(err.message.contains(expected), "{err}");
+        assert_eq!(err.token.text, "10");
+    }
+
+    // Skipping the inner division must still leave the outer || to evaluate.
+    let p = accepts("proof ok(){false && (1/0 == 0) || true}");
+    verify(&p.defs, 4).unwrap();
+    assert!(verify(&p.defs, 3)
+        .unwrap_err()
+        .message
+        .contains("budget exhausted"));
+}
+
+#[test]
+fn short_circuit_normalizes_before_outer_operators() {
+    // Low-level callers can supply a noncanonical scalar for a Boolean binding.
+    let p = accepts("fn f(x:bool)->bool{(x || (1/0 == 0) || false) == true}");
+    let env = veyra::Values::from([("x".into(), veyra::Value::Scalar(2))]);
+    let mut ev = veyra::Evaluator::new(&p.defs);
+    ev.limit = 5;
+    assert!(matches!(
+        ev.eval(&p.defs[0].body, &env, 0).unwrap(),
+        veyra::Value::Scalar(1)
+    ));
+    assert_eq!(ev.steps, 5);
+
+    // Only the second division is reached. Charge its divisor before trapping.
+    let source = "fn f(x:bool)->bool{(x || (1/0 == 0)) && (2/0 == 0)}";
+    let p = accepts(source);
+    for (budget, message, offset) in [(6, "budget exhausted", 1), (7, "division by zero", 0)] {
+        let mut ev = veyra::Evaluator::new(&p.defs);
+        ev.limit = budget;
+        let err = ev.eval(&p.defs[0].body, &env, 0).unwrap_err();
+        assert!(err.message.contains(message), "{err}");
+        assert_eq!(err.token.column, source.rfind('/').unwrap() + 1 + offset);
+        assert_eq!(ev.steps, 7);
+    }
+}
+
+#[test]
 fn expression_chain_calls_share_the_binary_limit() {
     // Check call syntax independently of whether the result is callable.
     for count in [255, 256] {
