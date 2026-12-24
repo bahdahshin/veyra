@@ -1,5 +1,7 @@
 # Veyra 0.0.2 grammar, names and types
 
+See [O1 refinement arguments and finite checks](o1.md) for the scope of the evidence.
+
 This specification defines which UTF-8 source files `parse` accepts and which
 parsed programs `typecheck` accepts in [the Rust frontend](../src/lib.rs).
 [Proof verification and execution](language.md#finite-proof-checking) impose
