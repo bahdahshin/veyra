@@ -52,6 +52,22 @@ compilation. See [release builds and compatibility](docs/releases.md).
 Create output directories first. Builds publish artifacts only after success;
 on failure, a pre-existing output remains unchanged. Always check the exit code.
 
+## Continuous integration
+
+The [Tests workflow](.github/workflows/tests.yml) runs on pull requests,
+merge queue entries, pushes to `main`, and `v*` tags. To run it manually,
+select **Actions → Tests → Run workflow**.
+
+| Check | Local equivalent on x86-64 GNU/Linux |
+| --- | --- |
+| `test (pinned)` | `./dev build --offline --locked` and `./dev test --offline --locked --no-fail-fast` |
+| `test (minimum)` | Same commands with the [minimum Rust toolchain](docs/installation.md) |
+| `cursor` | `scripts/check-cursor` with GNU binutils and Z3 |
+| `candidate` | `scripts/check-launcher` and `scripts/release` in a [clean checkout](docs/releases.md) |
+
+Cargo discovers unit, integration and documentation tests automatically.
+The candidate job runs the suite in release mode and compares two builds.
+
 ## A program with compile-time verification
 
 ```text

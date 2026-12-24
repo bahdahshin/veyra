@@ -2,8 +2,11 @@ name: Tests
 
 on:
   pull_request:
+  merge_group:
+  workflow_dispatch:
   push:
     branches: [main]
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -12,7 +15,9 @@ jobs:
   test:
     # The freestanding integration tests require Linux x86-64.
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
         rust: [pinned, minimum]
     steps:
@@ -36,12 +41,44 @@ jobs:
       - name: Build
         run: ./dev build --offline --locked
 
-      - name: Test
-        run: ./dev test --offline --locked
+      # Let Cargo discover new integration targets and include doctests.
+      - name: Run unit, integration and documentation tests
+        run: ./dev test --offline --locked --no-fail-fast
 
-      - name: Check native parser cursor contract
-        if: matrix.rust == 'pinned'
+  cursor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Select repository toolchain
+        run: rustup toolchain install
+      - name: Install local solver
         run: |
           sudo apt-get update
           sudo apt-get install -y z3
-          scripts/check-cursor
+      - name: Reproduce native objects and verify parser cursor contract
+        run: scripts/check-cursor
+
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Select repository toolchain
+        run: rustup toolchain install
+      - name: Check launcher freshness
+        run: scripts/check-launcher
+      - name: Run release tests and compare independent builds
+        run: scripts/release
+      - uses: actions/upload-artifact@v4
+        # Keep candidate uploads limited to the original release events.
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+        with:
+          name: veyra-x86_64-unknown-linux-gnu-${{ github.sha }}
+          path: build/veyra-*/
+          if-no-files-found: error
+          retention-days: 14
