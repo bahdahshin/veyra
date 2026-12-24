@@ -1,0 +1,45 @@
+; Assignment visitor: induction step appending a final binder.
+; P prefixes, arbitrary prefix ranks p and q, final digits x and y.
+(set-logic QF_LIA)
+(declare-const byte Bool)
+(define-fun radix () Int (ite byte 256 2))
+(define-fun scale ((v Int)) Int (ite byte (* v 256) (* v 2)))
+(define-fun rank ((p Int) (x Int)) Int (+ (scale p) x))
+(define-fun prefix ((i Int)) Int (ite byte (div i 256) (div i 2)))
+(define-fun digit ((i Int)) Int (ite byte (mod i 256) (mod i 2)))
+(define-fun valid ((i Int) (n Int)) Bool (and (<= 0 i) (< i n)))
+(declare-const P Int)
+(declare-const p Int)
+(declare-const q Int)
+(declare-const x Int)
+(declare-const y Int)
+(declare-const i Int)
+(define-fun total () Int (scale P))
+(assert (and (<= 1 P) (<= P 65536)))
+(assert (and (valid p P) (valid q P) (valid x radix) (valid y radix)))
+(assert (valid i total))
+; Both radices and the exact maximum must be feasible.
+(push)
+(assert (= total 65536))
+(check-sat-assuming (byte))
+(check-sat-assuming ((not byte)))
+(pop)
+; No assumption that an extension fits. The intermediate case product
+; has to fit i32 even on the first rejected extension.
+(assert (not (and
+  (<= total 2147483647)
+  (= (<= total 65536) (ite byte (<= P 256) (<= P 32768)))
+  ; Bijection: both compositions are identities on their domains.
+  (valid (rank p x) total)
+  (= (prefix (rank p x)) p)
+  (= (digit (rank p x)) x)
+  (valid (prefix i) P)
+  (valid (digit i) radix)
+  (= (rank (prefix i) (digit i)) i)
+  ; Strict lexicographic order, endpoints and carry between prefixes.
+  (= (< (rank p x) (rank q y)) (or (< p q) (and (= p q) (< x y))))
+  (= (rank 0 0) 0)
+  (= (rank (- P 1) (- radix 1)) (- total 1))
+  (=> (< (+ p 1) P) (= (+ (rank p (- radix 1)) 1) (rank (+ p 1) 0)))
+  (=> (< (+ x 1) radix) (= (+ (rank p x) 1) (rank p (+ x 1)))))))
+(check-sat)

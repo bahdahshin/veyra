@@ -880,6 +880,10 @@ impl<'a> Evaluator<'a> {
     }
 
     pub fn eval(&mut self, e: &Expr, env: &Values, depth: usize) -> Result<Value> {
+        #[cfg(test)]
+        if depth == 0 {
+            o4::observe(env, self.steps);
+        }
         self.visit(e, depth)?;
         let t = &e.token;
         Ok(match &e.kind {
@@ -1146,3 +1150,6 @@ pub mod backend;
 
 #[cfg(test)]
 mod o1;
+
+#[cfg(test)]
+mod o4;

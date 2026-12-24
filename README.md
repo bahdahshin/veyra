@@ -63,6 +63,7 @@ select **Actions → Tests → Run workflow**.
 | `test (pinned)` | `./dev build --offline --locked` and `./dev test --offline --locked --no-fail-fast` |
 | `test (minimum)` | Same commands with the [minimum Rust toolchain](docs/installation.md) |
 | `cursor` | `scripts/check-cursor` with GNU binutils and Z3 |
+| `tuples` | [Assignment enumeration proof](docs/tuples.md) via `scripts/check-tuples` with Z3 |
 | `candidate` | `scripts/check-launcher` and `scripts/release` in a [clean checkout](docs/releases.md) |
 
 Cargo discovers unit, integration and documentation tests automatically.
