@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Reject errors, unknown, timeout and missing feasibility checks.
+model=proofs/representation.smt2
+check() {
+    local result
+    result=$(z3 -T:15 -in)
+    if [[ $result != $'sat\nsat\nsat\n'"$2" ]]; then
+        echo "Unexpected result for $1: $result" >&2
+        exit 1
+    fi
+}
+check layout unsat < "$model"
+
+# Each damaged representation must admit a counterexample.
+sed 's/(align-up 0 byte-align)/(align-up 1 byte-align)/' "$model" | check header sat
+sed 's/stride () Int byte-size/stride () Int 2/' "$model" | check stride sat
+sed 's/(element k)/(element (- n 1 k))/' "$model" | check reversed sat
+sed 's/(store before (offset k) (element k))/before/' "$model" | check omitted sat
+echo 'Buffer layout, initialization and negative controls passed'

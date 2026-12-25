@@ -66,6 +66,7 @@ select **Actions → Tests → Run workflow**.
 | `tuples` | [Assignment enumeration proof](docs/tuples.md) via `scripts/check-tuples` with Z3 |
 | `arithmetic` | [Evaluator arithmetic proof](docs/o3.md) via `scripts/check-arithmetic` with Z3 |
 | `indexing` | [Generated buffer indexing proof](docs/o7.md) via `scripts/check-indexing` with Z3 |
+| `representation` | [Buffer layout and byte preservation](docs/o5.md) via `scripts/check-representation` with Z3 |
 | `candidate` | `scripts/check-launcher` and `scripts/release` in a [clean checkout](docs/releases.md) |
 
 Cargo discovers unit, integration and documentation tests automatically.

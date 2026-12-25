@@ -204,7 +204,9 @@ native undefined behavior outside the source model.
 
 [Compiler tests](../tests/compiler.rs) check this example, proof erasure,
 counterexamples, budgets, traps and output. Linux x86-64 tests check all
-256 emitted buffer layouts and call the example object from a separately
-compiled Rust caller. These tests exercise particular translations and
+256 emitted buffer layouts in both modes and call the example object from
+a separately compiled Rust caller. The [buffer representation proof](o5.md)
+describes the layout model and the checks on generated constructors.
+These tests exercise particular translations and
 the installed host ABI. General checker soundness, native preservation,
 memory safety and other targets remain open.
