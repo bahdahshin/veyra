@@ -85,6 +85,14 @@ jobs:
       - name: Run unit, integration and documentation tests
         run: ./dev test --offline --locked --no-fail-fast
 
+      - name: Test Rust models in language proposals
+        if: matrix.rust == 'pinned'
+        run: |
+          for proposal in docs/proposals/*.md; do
+            [ -f "$proposal" ] || continue
+            rustdoc --test --edition 2021 "$proposal"
+          done
+
   representation:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
