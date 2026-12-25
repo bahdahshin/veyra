@@ -1,5 +1,7 @@
 # Veyra 0.0.2 language reference
 
+See the [searchable cookbook and library index](library.md) for runnable examples.
+
 See [Grammar, names and types](grammar.md) for the complete lexical and
 syntactic grammars, scope rules, type equality and inference rules for this
 version. [Execution, memory and effects](execution.md) defines evaluation

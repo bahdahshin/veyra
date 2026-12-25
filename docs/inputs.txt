@@ -4,7 +4,12 @@
 100755 dev
 100644 examples/arithmetic.vy
 100644 examples/buffer.vy
+100644 examples/division.vy
 100644 examples/freestanding.vy
+100644 examples/function-choice.vy
+100644 examples/greeting.vy
+100644 examples/packet.vy
+100644 examples/saturating.vy
 100644 proofs/arithmetic.smt2
 100644 proofs/callers.awk
 100644 proofs/callers.x86_64
@@ -24,6 +29,7 @@
 100755 scripts/check-recovery
 100755 scripts/check-representation
 100755 scripts/check-tuples
+100755 scripts/lookup
 100755 scripts/recover-before
 100755 scripts/release
 100755 scripts/source-snapshot
@@ -39,6 +45,7 @@
 100644 tests/compiler/indexing.rs
 100644 tests/compiler/representation.rs
 100644 tests/conformance.tsv
+100644 tests/examples.rs
 100644 tests/frontend.rs
 100644 tests/integrity.rs
 100644 tests/o1.rs

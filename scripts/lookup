@@ -1,0 +1,9 @@
+#!/bin/sh
+# Local, literal, case-insensitive search. Exit 1 if nothing matches.
+set -eu
+if [ "$#" -ne 1 ] || [ -z "$1" ]; then
+    echo 'Usage: scripts/lookup "search text"' >&2
+    exit 2
+fi
+cd "$(dirname "$0")/.."
+exec grep -inF -e "$1" docs/*.md examples/*.vy
