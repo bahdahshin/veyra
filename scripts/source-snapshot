@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Export a pinned source tree without consulting local files or switching HEAD.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case "${1:-}" in
+    initial) commit=551ed2c7ecda0c756a4ed802879f2be85f5b8b59 ;;
+    cursor) commit=122e80e822b0a06bfa48779912bff20d412ebdb8 ;;
+    *) echo "Usage: scripts/source-snapshot {initial|cursor} > source.tar" >&2; exit 2 ;;
+esac
+if ! git cat-file -e "$commit^{commit}" 2>/dev/null; then
+    echo "Missing $commit. Fetch full Git history to export this snapshot." >&2
+    exit 1
+fi
+git archive --format=tar --prefix="veyra-$commit/" "$commit"

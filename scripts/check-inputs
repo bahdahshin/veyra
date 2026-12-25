@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Compare the Git index with the reviewed inventory, including executable bits.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LC_ALL=C
+inputs=(Cargo.toml Cargo.lock rust-toolchain.toml dev veyra specs src proofs scripts tests verification examples .github/workflows)
+inventory() {
+    git ls-files --stage -- "${inputs[@]}" |
+        sed -E 's/^([0-9]+) [0-9a-f]+ 0\t/\1 /'
+}
+case "${1:-}" in
+    --list) inventory; exit ;;
+    "") ;;
+    *) echo "Usage: scripts/check-inputs [--list]" >&2; exit 2 ;;
+esac
+inventory | diff -u docs/inputs.txt -
+git diff --exit-code --name-status -- "${inputs[@]}"
+untracked=$(git ls-files --others -- src proofs scripts tests verification)
+if [[ -n $untracked ]]; then
+    echo "Review untracked compiler or verification inputs:" >&2
+    echo "$untracked" >&2
+    exit 1
+fi
+generated=$(git ls-files -- build target)
+if [[ -n $generated ]]; then
+    echo "Generated directories contain tracked files:" >&2
+    echo "$generated" >&2
+    exit 1
+fi
