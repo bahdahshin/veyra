@@ -16,6 +16,7 @@
 100644 proofs/tuples.smt2
 100644 rust-toolchain.toml
 100755 scripts/check-arithmetic
+100755 scripts/check-baseline
 100755 scripts/check-cursor
 100755 scripts/check-indexing
 100755 scripts/check-inputs
@@ -42,4 +43,5 @@
 100644 tests/o1/grammar.rs
 100644 tests/o1/table.rs
 100644 tests/o3.rs
+100644 verification/baseline.sha256
 100755 veyra

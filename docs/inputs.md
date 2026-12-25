@@ -34,6 +34,39 @@ It also reports untracked files under src/, proofs/, scripts/, tests/ and
 verification/ locally. Scratch examples may stay untracked. CI can only
 inspect files sent to GitHub. Run the check locally before pushing.
 
+## Verification baseline
+
+BAH-73 uses Veyra 0.0.2 at commit
+`7451a99fc787f22f39969187fe60e057faca6431` as the reference for future
+comparisons. This is the last merged revision before the recovery tools.
+It contains the compiler, tests, proof drivers, solver inputs and native
+fixtures together. The approved baseline supersedes the requirement to
+recover the missing working tree for BAH-73. Historical equivalence
+remains unknown.
+
+On x86-64 GNU/Linux with full Git history, install the Rust version in the
+archived rust-toolchain.toml, Z3 and GNU binutils. Run the following from the repository root.
+
+```bash
+scripts/source-snapshot baseline | tar -tf -
+scripts/check-baseline
+```
+
+The first command is optional. The second exports a fresh tree, compares
+the paths and SHA-256 digests of all 65 files against the
+[reviewed manifest](../verification/baseline.sha256), then runs the
+locked offline build, Rust tests and the archived arithmetic, indexing,
+representation, tuple and cursor checks. The baseline CI job repeats
+this independently of checks on the current branch. Solver and binutils
+versions are reported by the cursor driver. They can vary by runner.
+
+Use `scripts/check-baseline --list` to regenerate the inventory for
+comparison. Keep the pin and manifest fixed during ordinary development.
+Any replacement needs a reviewed revision, updated inventory and fresh
+replay results. Passing these checks covers the archived obligations
+only. Comparing a later compiler with this revision requires separate
+evidence.
+
 ## Historical source
 
 Use a full Git checkout. The initial archive contains the 0.0.1 compiler
@@ -51,7 +84,7 @@ scripts/source-snapshot cursor | tar -xf - --strip-components=1 -C "$dir"
 CI builds both archives. To replay the cursor check with the required
 tools, run `(cd "$dir" && scripts/check-cursor)` after extracting cursor.
 
-### Missing evidence for BAH-73
+### Historical evidence gap
 
 BAH-72 describes an uncommitted verification/ tree, src/arithmetic.rs,
 src/publication.rs and an ignored build/verification/refactor/before/
@@ -106,8 +139,8 @@ Restore validates the bundle first and requires a new destination.
 Use a disposable workspace for replay. Do not overwrite surviving
 evidence. A successful comparison establishes equality with the supplied
 copy only. A newly generated checksum cannot authenticate its own source.
-Keep BAH-73 open until the origin and completeness have been independently
-reviewed against contemporaneous records. Record any remaining gaps and
+Any historical claim requires independent review of origin and completeness
+against contemporaneous records. Record any remaining gaps and
 keep equivalence claims separate from recovery.
 
 After reviewing provenance, contents and suitability for publication,

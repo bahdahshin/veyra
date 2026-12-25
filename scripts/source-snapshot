@@ -5,7 +5,8 @@ cd "$(dirname "$0")/.."
 case "${1:-}" in
     initial) commit=551ed2c7ecda0c756a4ed802879f2be85f5b8b59 ;;
     cursor) commit=122e80e822b0a06bfa48779912bff20d412ebdb8 ;;
-    *) echo "Usage: scripts/source-snapshot {initial|cursor} > source.tar" >&2; exit 2 ;;
+    baseline) commit=7451a99fc787f22f39969187fe60e057faca6431 ;;
+    *) echo "Usage: scripts/source-snapshot {initial|cursor|baseline} > source.tar" >&2; exit 2 ;;
 esac
 if ! git cat-file -e "$commit^{commit}" 2>/dev/null; then
     echo "Missing $commit. Fetch full Git history to export this snapshot." >&2
