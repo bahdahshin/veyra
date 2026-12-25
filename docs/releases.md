@@ -54,10 +54,9 @@ attestation of origin.
    deprecations and safety corrections. Synchronize Cargo.toml, Cargo.lock,
    CLI and documentation versions. Replace the unreleased heading with
    exactly `## X.Y.Z` and record the date below it.
-3. Require green minimum, pinned, cursor, tuples, arithmetic, indexing
-   and candidate checks.
-   After review, tag the
-   approved commit `vX.Y.Z`. Tag builds reject a mismatched version or
+3. Require green minimum, pinned, cursor, tuples, arithmetic, indexing,
+   representation and candidate checks. After review, tag the approved
+   commit `vX.Y.Z`. Tag builds reject a mismatched version or
    unfinished heading. Verify the tag run and independently rebuild before
    announcing the source revision. Retain the run URL, manifest and hashes
    with the release record beyond CI retention.

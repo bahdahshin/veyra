@@ -1,5 +1,5 @@
 //! Connect the local indexing model to typed emission and compiled behavior.
-use super::{accepts, emit, ok, rustc, text, Mode, Temp};
+use super::{accepts, compile_buffer_caller, emit, ok, text, Mode, Temp};
 use std::fmt::Write;
 use std::fs;
 use std::process::Command;
@@ -114,25 +114,7 @@ fn emitted_indexing_all_lengths() {
     for mode in [Mode::Hosted, Mode::Freestanding] {
         let code = emit(&program, mode).unwrap();
         check_template(&code, mode);
-        fs::write(tmp.0.join("generated.rs"), code).unwrap();
-        for args in [
-            &["--crate-type=rlib", "-O", "generated.rs"][..],
-            &[
-                "caller.rs",
-                "--extern",
-                "generated=libgenerated.rlib",
-                "-o",
-                "reads",
-            ],
-        ] {
-            ok(&Command::new(rustc())
-                .current_dir(&tmp.0)
-                .arg("--edition=2021")
-                .args(args)
-                .output()
-                .unwrap());
-        }
-        let bin = tmp.0.join("reads");
+        let bin = compile_buffer_caller(&tmp.0, &code);
         ok(&Command::new(&bin).output().unwrap());
         for (first, i, site, reason) in [
             ("true", "0", "get([91u8]", "buffer index out of bounds"),

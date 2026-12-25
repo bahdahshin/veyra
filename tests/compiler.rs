@@ -687,28 +687,29 @@ fn run_executes_native_code() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn emitted_buffer_layout_matches_each_source_length() {
-    let mut source = String::new();
-    let mut checks = String::new();
-    for n in 1..=256 {
-        source.push_str(&format!("fn id{n}(b:[u8;{n}])->[u8;{n}]{{b}}\n"));
-        checks.push_str(&format!(
-            "const _: () = assert!(core::mem::size_of::<VyBuf{n}>() == {n}
-                && core::mem::align_of::<VyBuf{n}>() == 1);\n"
-        ));
+    representation::check_all_lengths();
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "compiler/representation.rs"]
+mod representation;
+
+// Compile the emitted library separately from its Rust caller. Both
+// indexing and representation tests exercise the public generated ABI.
+fn compile_buffer_caller(dir: &Path, code: &str) -> PathBuf {
+    fs::write(dir.join("generated.rs"), code).unwrap();
+    for args in [
+        &["--crate-type=rlib", "-O", "generated.rs"][..],
+        &["caller.rs", "--extern", "generated=libgenerated.rlib", "-o", "caller"],
+    ] {
+        ok(&Command::new(rustc())
+            .current_dir(dir)
+            .arg("--edition=2021")
+            .args(args)
+            .output()
+            .unwrap());
     }
-    // Let rustc evaluate the layout of the actual emitted types.
-    let code = emit(&accepts(&source), Mode::Freestanding).unwrap();
-    let t = Temp::new();
-    let file = t.0.join("layout.rs");
-    fs::write(&file, code + &checks).unwrap();
-    let output = Command::new(rustc())
-        .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
-        .arg(file)
-        .arg("-o")
-        .arg(t.0.join("layout.rmeta"))
-        .output()
-        .unwrap();
-    ok(&output);
+    dir.join("caller")
 }
 
 // These tests link freestanding objects into real executables. Linux/x86_64 is
