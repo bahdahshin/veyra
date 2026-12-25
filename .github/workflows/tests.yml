@@ -12,6 +12,28 @@ permissions:
   contents: read
 
 jobs:
+  inputs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/check-inputs
+      - run: rustup toolchain install
+      - name: Rebuild pinned source archives
+        run: |
+          for snapshot in initial cursor; do
+            dir=$(mktemp -d)
+            scripts/source-snapshot "$snapshot" | tar -xf - --strip-components=1 -C "$dir"
+            (cd "$dir" && ./dev build --offline --locked)
+            if [[ $snapshot == cursor ]]; then
+              test -x "$dir/scripts/check-cursor"
+              test -s "$dir/proofs/callers.x86_64"
+            fi
+          done
+
   test:
     # The freestanding integration tests require Linux x86-64.
     runs-on: ubuntu-24.04

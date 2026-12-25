@@ -60,6 +60,7 @@ select **Actions → Tests → Run workflow**.
 
 | Check | Local equivalent on x86-64 GNU/Linux |
 | --- | --- |
+| `inputs` | [Review tracked inputs and rebuild pinned snapshots](docs/inputs.md) with `scripts/check-inputs` and `scripts/source-snapshot` |
 | `test (pinned)` | `./dev build --offline --locked` and `./dev test --offline --locked --no-fail-fast` |
 | `test (minimum)` | Same commands with the [minimum Rust toolchain](docs/installation.md) |
 | `cursor` | `scripts/check-cursor` with GNU binutils and Z3 |
