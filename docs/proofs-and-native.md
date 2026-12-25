@@ -179,7 +179,8 @@ The reference evaluator's scalar containers, vectors and definition indices
 are internal. Never pass their storage to generated functions. Native
 `get` checks the unsigned index before converting and reading. Agreement
 with the reference path assumes its host `usize` can represent every
-`u32` index.
+`u32` index. See the [local indexing proof](o7.md) for the emitted
+guard, access preconditions and trap behavior.
 
 The emitter defines `#[no_mangle] pub extern "C" fn vy_fn_<name>` for each
 ordinary definition with parameters in declaration order. For example,

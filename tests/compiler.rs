@@ -967,3 +967,6 @@ fn portable_conformance_cases() {
         }
     }
 }
+
+#[path = "compiler/indexing.rs"]
+mod indexing;

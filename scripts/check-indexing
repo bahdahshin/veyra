@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Three feasible witnesses, then an unsatisfiable violation query.
+model=proofs/indexing.smt2
+result=$(z3 -T:15 "$model")
+if [[ $result != $'sat\nsat\nsat\nunsat' ]]; then
+    echo "Unexpected indexing proof result: $result" >&2
+    exit 1
+fi
+
+# Keep the witnesses unchanged, but require an actual counterexample.
+counterexample() {
+    local answer
+    answer=$(sed "$1" "$model" | z3 -T:15 -in)
+    if [[ $answer != $'sat\nsat\nsat\nsat' ]]; then
+        echo "Missing counterexample for $2: $answer" >&2
+        exit 1
+    fi
+}
+counterexample 's/(bvuge i n)/(bvugt i n)/' 'accepting i == n'
+counterexample 's/(not trap)/true/' 'returning trap'
+counterexample 's/(bvadd base offset)/(bvadd base (bvadd offset (_ bv1 64)))/' 'shifted read'
+counterexample 's/64) (widen i))/64) (bvand (widen i) (_ bv127 64)))/' 'truncated offset'
+echo 'Buffer indexing and negative controls passed'
