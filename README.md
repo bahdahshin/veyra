@@ -1,5 +1,7 @@
 # Veyra 0.0.2
 
+[Versioned tutorials and reference](docs/guide.md) · [Contributing and review](CONTRIBUTING.md)
+
 Veyra is an early-stage compiled language exploring Rust-like low-level control,
 Lean-like checked reasoning, and Haskell-like functional composition in **one
 language**. Correctness checks run in the compiler; they do not depend on an LLM.
@@ -62,7 +64,7 @@ select **Actions → Tests → Run workflow**.
 | --- | --- |
 | `inputs` | [Review tracked inputs and rebuild pinned snapshots](docs/inputs.md) with `scripts/check-inputs` and `scripts/source-snapshot` |
 | `baseline` | [Replay the frozen compiler and proof inputs](docs/inputs.md#verification-baseline) via `scripts/check-baseline` with Z3 and GNU binutils |
-| `test (pinned)` | `./dev build --offline --locked` and `./dev test --offline --locked --no-fail-fast` |
+| `test (pinned)` | `./dev build --offline --locked` and `./dev test --offline --locked --no-fail-fast`, plus [proposal model tests](CONTRIBUTING.md#design-proposals) |
 | `test (minimum)` | Same commands with the [minimum Rust toolchain](docs/installation.md) |
 | `cursor` | `scripts/check-cursor` with GNU binutils and Z3 |
 | `tuples` | [Assignment enumeration proof](docs/tuples.md) via `scripts/check-tuples` with Z3 |
