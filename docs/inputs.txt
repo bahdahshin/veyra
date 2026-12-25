@@ -29,6 +29,8 @@
 100755 scripts/source-snapshot
 100644 specs
 100644 src/backend.rs
+100644 src/evidence.rs
+100644 src/evidence/kernel.rs
 100644 src/lib.rs
 100644 src/main.rs
 100644 src/o1.rs

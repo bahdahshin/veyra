@@ -31,7 +31,7 @@ compiler never downloads tools or libraries.
 | Systems semantics | u8/u32 unsigned wrapping operations and fixed inline byte buffers; checked indexing and division. | No general memory model, pointers, mutation, ownership/borrowing, allocator, volatile I/O, atomics, or language-level unsafe boundary. |
 | Memory safety | Immutable by-value buffers and checked reads; no exposed references or manual deallocation. | Safety comes from restricting the language, not a Rust-like borrow checker. Native indexing uses a guarded unsafe backend operation; its correctness is trusted and tested. |
 | Functional composition | Pure functions, function values, higher-order arguments/returns, immutable bindings and strict evaluation. | No closures, currying, polymorphism, algebraic data types, pattern matching, monads, type classes, or laziness. No specific Haskell feature is implied by the goal. |
-| Proof integration | Enumerate full small finite domains and evaluate typed program definitions. | No independent proof kernel, proof terms, dependent types, induction, or general theorem proving. |
+| Proof integration | Enumerate full small finite domains and evaluate typed program definitions. | No general proof terms, dependent types, induction, or general theorem proving. |
 | Effects | Only a non-callable output-main can print one literal in hosted mode. Proofs and ordinary functions stay pure. | No general effect system, reusable I/O functions, computed strings, or freestanding printing. |
 | Native backend | Emit typed Rust with explicit evaluation order, wrapping operators, C-ABI functions, repr(C) buffers. | The compiler/backend/rustc/LLVM/linker are not formally verified. Internal ABI/export naming may change. |
 | Freestanding | no_std object output, static relocation, no red zone, external trap, no hosted entry. | Tested on Linux/x86_64; not a bootable kernel or a kernel target configuration. Memory/compiler helpers can remain on other paths/targets. |
@@ -61,8 +61,8 @@ The Rust verifier evaluates the same typed source definitions used for codegen.
 Generated proofs are erased; the runtime still checks bounds and zero divisors.
 The trusted base includes the lexer, parser, typechecker, exhaustive enumeration,
 evaluator, code generator, Rust toolchain, linker, platform and hardware. Finite
-verification is a computation within that trusted base, not an independent
-certificate or a theorem about the native compiler. Source-level truth is carried
+verification supports [separate replay](finite-logic.md) with a shared frontend.
+Source-level truth is carried
 to the executable only under the backend/compiler correctness assumption.
 
 ## Validation scope

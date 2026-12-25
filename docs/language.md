@@ -139,7 +139,9 @@ finite proposition under the language's wrapping and trapping semantics. It does
 not establish all properties of every function it calls or correctness of `main`.
 
 `check` prints the compiler version, case counts, claim scope, and trust boundary.
-There is no independent proof kernel or portable proof certificate. Record the
+`certify` records source-bound case costs after verification. `replay` checks
+them with a separate evaluator and the shared frontend. See the
+[finite logic and evidence format](finite-logic.md). Record the
 source revision and `rustc --version` when reproducing a build; no cache or digest
 substitutes for fresh checking.
 
