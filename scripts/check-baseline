@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Rebuild and replay only the committed BAH-73 archive.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LC_ALL=C
+root=$PWD
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+scripts/source-snapshot baseline | tar -xf - --strip-components=1 -C "$tmp"
+cd "$tmp"
+# Compare the complete regular-file inventory before creating build outputs.
+inventory() {
+    find . -type f -print0 | sort -z | xargs -0 -r sha256sum --
+}
+case "${1:-}" in
+    --list) inventory; exit ;;
+    "") ;;
+    *) echo "Usage: scripts/check-baseline [--list]" >&2; exit 2 ;;
+esac
+inventory | diff -u "$root/verification/baseline.sha256" -
+unset CARGO_TARGET_DIR RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+export RUSTUP_TOOLCHAIN
+./dev --version
+./dev build --offline --locked
+./dev test --offline --locked --no-fail-fast
+for suite in arithmetic indexing representation tuples cursor; do
+    echo "Checking baseline $suite"
+    "scripts/check-$suite"
+done

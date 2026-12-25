@@ -27,3 +27,9 @@ if [[ -n $generated ]]; then
     echo "$generated" >&2
     exit 1
 fi
+
+# This path is reserved for a reviewed recovery bundle, if one is found.
+bundle=verification/refactor-candidate
+if [[ -e $bundle || -L $bundle ]]; then
+    scripts/recover-before check "$bundle"
+fi

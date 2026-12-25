@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tool=$PWD/scripts/recover-before
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+cd "$tmp"
+reject() {
+    if "$tool" "$@" >log 2>&1; then
+        echo "Unexpected success: $*" >&2
+        exit 1
+    fi
+}
+
+mkdir -p before/src
+reject capture before bundle empty
+touch before/src/placeholder
+mkdir before/.git
+reject capture before bundle metadata
+rmdir before/.git
+printf 'original\r\n' > 'before/src/input file.rs'
+printf '\0fixture' > before/.fixture
+ln -s .fixture before/link
+reject capture before bundle linked
+unlink before/link
+reject capture before before/nested recursive
+"$tool" capture before bundle 'synthetic test only'
+reject capture before bundle overwrite
+"$tool" check bundle before
+"$tool" restore bundle restored
+diff -r before restored
+reject restore bundle restored
+printf 'changed' > restored/.fixture
+reject check bundle restored
+cp before/.fixture restored/
+touch restored/extra
+reject check bundle restored
+mv restored/extra extra
+mv restored/.fixture missing
+reject check bundle restored
+printf 'corrupt' > bundle/before/.fixture
+reject check bundle
+reject restore bundle partial
+test ! -e partial

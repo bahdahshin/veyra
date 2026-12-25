@@ -21,6 +21,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: scripts/check-inputs
+      - run: scripts/check-recovery
       - run: rustup toolchain install
       - name: Rebuild pinned source archives
         run: |
@@ -33,6 +34,23 @@ jobs:
               test -s "$dir/proofs/callers.x86_64"
             fi
           done
+
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the archived Rust toolchain and proof tools
+        run: |
+          dir=$(mktemp -d)
+          scripts/source-snapshot baseline | tar -xf - --strip-components=1 -C "$dir"
+          (cd "$dir" && rustup toolchain install)
+          sudo apt-get update
+          sudo apt-get install -y z3 binutils
+      - run: scripts/check-baseline
 
   test:
     # The freestanding integration tests require Linux x86-64.
