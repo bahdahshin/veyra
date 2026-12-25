@@ -21,6 +21,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: scripts/check-inputs
+      - run: scripts/check-recovery
       - run: rustup toolchain install
       - name: Rebuild pinned source archives
         run: |

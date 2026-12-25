@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Preserve a candidate outside the ignored build tree. Never run candidate code.
+set -euo pipefail
+export LC_ALL=C
+unset CDPATH
+fail() { echo "$*" >&2; exit 1; }
+usage() {
+    fail "Usage: $0 capture BEFORE_DIR NEW_BUNDLE ORIGIN | $0 check BUNDLE [RECONSTRUCTION_DIR] | $0 restore BUNDLE NEW_DIR"
+}
+
+# A sorted, closed inventory catches extra files as well as missing files.
+# Regenerate it instead of interpreting paths from a supplied checksum file.
+inventory() (
+    [[ -d $1 && ! -L $1 ]] || fail "Expected a real directory: $1"
+    cd -- "$1"
+    bad=$(find . ! -type d ! -type f -print -quit)
+    [[ -z $bad ]] || fail "Unsupported snapshot entry: $bad"
+    bad=$(find . -name .git -print -quit)
+    [[ -z $bad ]] || fail "Nested Git metadata: $bad"
+    first=$(find . -type f -print -quit)
+    [[ -n $first ]] || fail "Empty snapshot"
+    find . -type f -print0 | sort -z | xargs -0 -r sha256sum --
+)
+
+check_bundle() {
+    [[ -d $1 && ! -L $1 ]] || fail "Expected a real bundle directory"
+    [[ -f $1/ORIGIN && ! -L $1/ORIGIN && -s $1/ORIGIN ]] || fail "Missing origin"
+    [[ -f $1/SHA256SUMS && ! -L $1/SHA256SUMS ]] || fail "Missing inventory"
+    inventory "$1/before" | diff -u -- "$1/SHA256SUMS" -
+}
+
+# Stage next to the destination. A failed check must leave no partial output.
+stage() {
+    [[ -n $1 && -d $2 && ! -L $2 ]] || fail "Expected a source directory and a new destination"
+    [[ $(realpath -e -- "$2") != / ]] || fail "Refusing filesystem root as source"
+    dest=$(realpath -m -- "$1")
+    [[ ! -e $dest && ! -L $1 ]] || fail "Destination exists: $1"
+    [[ $dest/ != "$(realpath -e -- "$2")/"* ]] || fail "Destination inside source"
+    tmp=$(mktemp -d -- "$(dirname -- "$dest")/.recover.XXXXXXXX")
+    trap 'rm -rf -- "$tmp"' EXIT
+}
+publish() {
+    mv -nT -- "$tmp/output" "$dest"
+    [[ ! -e $tmp/output ]] || fail "Destination already exists"
+}
+
+case ${1:-} in
+    capture)
+        [[ $# == 4 && $4 =~ [^[:space:]] ]] || usage
+        stage "$3" "$2"
+        mkdir "$tmp/output"
+        inventory "$2" > "$tmp/output/SHA256SUMS"
+        printf '%s\n' "$4" > "$tmp/output/ORIGIN"
+        cp -R -- "$2" "$tmp/output/before"
+        check_bundle "$tmp/output"
+        publish
+        echo "Candidate saved. Historical identity requires independent evidence."
+        ;;
+    check)
+        [[ $# == 2 || $# == 3 ]] || usage
+        check_bundle "$2"
+        if [[ $# == 3 ]]; then
+            inventory "$3" | diff -u -- "$2/SHA256SUMS" -
+            diff -r --no-dereference -- "$2/before" "$3"
+        fi
+        echo "Contents match. Historical identity and program equivalence remain unverified."
+        ;;
+    restore)
+        [[ $# == 3 ]] || usage
+        check_bundle "$2"
+        stage "$3" "$2"
+        cp -R -- "$2/before" "$tmp/output"
+        inventory "$tmp/output" | diff -u -- "$2/SHA256SUMS" -
+        publish
+        ;;
+    *) usage ;;
+esac
