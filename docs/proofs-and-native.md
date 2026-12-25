@@ -52,7 +52,8 @@ completeness of the finite domains and states its implementation assumptions.
 | No proof declarations | Typechecking alone supplies no user-specified correctness claim. |
 
 There are no user axioms, admissions, induction rules, proof terms,
-external solvers or independent certificates. The intended soundness
+external solvers or assumed lemmas. The [finite replay kernel](finite-logic.md)
+checks source-bound evidence separately. The intended soundness
 argument requires that parsing and typing recover the intended program,
 enumeration covers the entire product, and each successful bounded
 evaluation agrees with source evaluation. Under those assumptions, every
@@ -88,7 +89,7 @@ typechecking, with the standard budget and no extra copy.
 The low-level `Evaluator` assumes matching typed expressions, definitions
 and bindings. Misuse can panic and cannot confer checked status. This
 boundary relies on safe Rust and correct compiler internals. It supplies
-no independent proof certificate or protection against unsafe forgery.
+no protection against unsafe forgery.
 
 ## Computation and erasure
 

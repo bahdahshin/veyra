@@ -1,3 +1,4 @@
+mod evidence;
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -10,7 +11,7 @@ use veyra::{
 };
 
 fn usage() -> String {
-    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nAll commands typecheck and verify every proof before output.\nobject emits no_std native code; supply veyra_trap when embedding.\n")
+    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nAll commands typecheck and verify every proof before output.\nobject emits no_std native code; supply veyra_trap when embedding.\n")
 }
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Temporary(PathBuf);
@@ -149,6 +150,49 @@ fn same_file(input: &Path, output: &Path) -> bool {
     }
     false
 }
+fn diagnostic(source_path: &Path, source: &str, e: veyra::Diagnostic) -> String {
+    let line = source
+        .lines()
+        .nth(e.token.line.saturating_sub(1))
+        .unwrap_or("");
+    format!(
+        "{}:{}:{}: error: {}\n  |\n{:>3} | {}\n  | {}^\nhelp: {}",
+        source_path.display(),
+        e.token.line,
+        e.token.column,
+        e.message,
+        e.token.line,
+        line,
+        " ".repeat(e.token.column.saturating_sub(1)),
+        e.help
+    )
+}
+fn proof_command(
+    replay: bool,
+    source_path: &Path,
+    source: &str,
+    certificate: &str,
+) -> Result<u8, String> {
+    if replay {
+        let file = fs::File::open(certificate).map_err(|e| format!("{certificate}: {e}"))?;
+        let count = evidence::replay(source_path, source, std::io::BufReader::new(file))?;
+        println!(
+            "Replayed {count} cases with the finite proof kernel. Shared frontend, no user axioms."
+        );
+    } else {
+        let program = Program::load(source).map_err(|e| diagnostic(source_path, source, e))?;
+        if program.reports.is_empty() {
+            return Err("no proof declarations to certify".to_string());
+        }
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(certificate)
+            .map_err(|e| format!("{certificate}: {e}"))?;
+        evidence::certify(source, &program, std::io::BufWriter::new(file))?;
+    }
+    Ok(0)
+}
 fn run() -> Result<u8, String> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if args == ["--version"] {
@@ -164,6 +208,25 @@ fn run() -> Result<u8, String> {
     }
     let command = &args[0];
     let source_path = Path::new(&args[1]);
+    if matches!(command.as_str(), "certify" | "replay") {
+        let certificate = match args.as_slice() {
+            [cmd, _, flag, file] if cmd == "certify" && flag == "-o" => file.clone(),
+            [cmd, _, file] if cmd == "replay" => file.clone(),
+            _ => return Err(usage()),
+        };
+        let source = fs::read_to_string(source_path)
+            .map_err(|e| format!("{}: {e}", source_path.display()))?;
+        let replay = command == "replay";
+        let source_path = source_path.to_owned();
+        // The recursive replay interpreter must reach the language depth
+        // limit even on platforms with a small default stack.
+        return std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(move || proof_command(replay, &source_path, &source, &certificate))
+            .map_err(|e| e.to_string())?
+            .join()
+            .map_err(|_| "proof worker failed".to_string())?;
+    }
     let mut output = None;
     let mut free = false;
     let mut i = 2;
@@ -206,23 +269,7 @@ fn run() -> Result<u8, String> {
     }
     let source =
         fs::read_to_string(source_path).map_err(|e| format!("{}: {e}", source_path.display()))?;
-    let program = Program::load(&source).map_err(|e| {
-        let line = source
-            .lines()
-            .nth(e.token.line.saturating_sub(1))
-            .unwrap_or("");
-        format!(
-            "{}:{}:{}: error: {}\n  |\n{:>3} | {}\n  | {}^\nhelp: {}",
-            source_path.display(),
-            e.token.line,
-            e.token.column,
-            e.message,
-            e.token.line,
-            line,
-            " ".repeat(e.token.column.saturating_sub(1)),
-            e.help
-        )
-    })?;
+    let program = Program::load(&source).map_err(|e| diagnostic(source_path, &source, e))?;
     match command.as_str() {
         "check" => {
             println!(

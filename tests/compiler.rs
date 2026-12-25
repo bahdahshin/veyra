@@ -971,3 +971,33 @@ fn portable_conformance_cases() {
 
 #[path = "compiler/indexing.rs"]
 mod indexing;
+
+#[test]
+fn certificate_cli_binds_exact_source_and_never_replaces_files() {
+    let dir = Temp::new();
+    let src = dir.0.join("input.vy");
+    let cert = dir.0.join("input.vpc");
+    let issue = ["certify", path(&src), "-o", path(&cert)];
+    let replay = ["replay", path(&src), path(&cert)];
+    for bad in ["proof p(){false}", "proof p(){1/0==1}", "fn f()->u32{0}"] {
+        fs::write(&src, bad).unwrap();
+        assert!(!cli(&issue).status.success());
+        assert!(!cert.exists());
+    }
+    let source = "proof p(x:bool){x || !x}\r\n";
+    fs::write(&src, source).unwrap();
+    ok(&cli(&issue));
+    let bytes = fs::read(&cert).unwrap();
+    assert!(!cli(&issue).status.success());
+    assert_eq!(fs::read(&cert).unwrap(), bytes);
+    let result = cli(&replay);
+    ok(&result);
+    assert!(result.stdout.starts_with(b"Replayed 2 cases"));
+    fs::write(&src, source.replace("p(", "q(")).unwrap();
+    let stale = cli(&replay);
+    assert!(!stale.status.success());
+    assert!(text(&stale).contains("source mismatch"));
+    fs::write(&src, source).unwrap();
+    fs::write(&cert, &bytes[..bytes.len() - 1]).unwrap();
+    assert!(!cli(&replay).status.success());
+}
