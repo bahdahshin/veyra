@@ -1,4 +1,5 @@
 mod evidence;
+mod proof_feedback;
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -11,7 +12,7 @@ use veyra::{
 };
 
 fn usage() -> String {
-    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nAll commands typecheck and verify every proof before output.\nobject emits no_std native code; supply veyra_trap when embedding.\n")
+    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nAll commands typecheck and verify every proof before output.\nobject emits no_std native code; supply veyra_trap when embedding.\n")
 }
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Temporary(PathBuf);
@@ -208,6 +209,11 @@ fn run() -> Result<u8, String> {
     }
     let command = &args[0];
     let source_path = Path::new(&args[1]);
+    if command == "check" && args[2..] == ["--proof-json"] {
+        let source = fs::read_to_string(source_path)
+            .map_err(|e| format!("{}: {e}", source_path.display()))?;
+        return proof_feedback::check(source_path, &source);
+    }
     if matches!(command.as_str(), "certify" | "replay") {
         let certificate = match args.as_slice() {
             [cmd, _, flag, file] if cmd == "certify" && flag == "-o" => file.clone(),
