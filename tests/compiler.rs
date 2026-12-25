@@ -560,6 +560,12 @@ fn finite_work_can_exceed_the_reference_budget() {
 
     source.push_str("\nproof answer(){main()==262144}");
     rejects(&source, "budget exhausted");
+    fs::write(&p, source).unwrap();
+    let feedback = cli(&["check", path(&p), "--proof-json"]);
+    assert!(!feedback.status.success());
+    let json = String::from_utf8(feedback.stdout).unwrap();
+    assert!(json.contains(r#""status":"unresolved""#));
+    assert!(json.contains(r#""reason":"step_limit""#));
 }
 
 fn markdown_example(doc: &str) -> String {
@@ -1000,4 +1006,50 @@ fn certificate_cli_binds_exact_source_and_never_replaces_files() {
     fs::write(&src, source).unwrap();
     fs::write(&cert, &bytes[..bytes.len() - 1]).unwrap();
     assert!(!cli(&replay).status.success());
+}
+
+#[test]
+fn proof_json_tracks_each_obligation_and_the_first_failing_assignment() {
+    let t = Temp::new();
+    let p = t.0.join("failure.vy");
+    let check = |source: &str| {
+        fs::write(&p, source).unwrap();
+        let feedback = cli(&["check", path(&p), "--proof-json"]);
+        assert_eq!(feedback.status, cli(&["check", path(&p)]).status);
+        feedback
+    };
+    let output = check("proof ok(){true}\nproof wrap(x:u8, flag:bool){!flag || x+1u8>x}\nproof later(){true}");
+    assert!(!output.status.success());
+    assert!(text(&output).contains("case 512 of 512"));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        concat!(
+            r#"{"format":"veyra-proof-v1","version":"0.0.2","scope":"finite","user_axioms":0,"obligations":["#,
+            r#"{"proof":"ok","line":1,"column":7,"status":"verified","passed":1,"total":1},"#,
+            r#"{"proof":"wrap","line":2,"column":7,"status":"false","passed":511,"total":512,"#,
+            r#""case":{"rank":511,"bindings":{"x":255,"flag":true},"reason":"returned_false","line":2,"column":35,"steps":8}},"#,
+            r#"{"proof":"later","line":3,"column":7,"status":"skipped","passed":0,"total":1}]}"#,
+        )
+    );
+
+    let valid = check("proof guarded(x:u8){x==0u8 || x/x==1u8}");
+    ok(&valid);
+    assert!(String::from_utf8(valid.stdout).unwrap().contains(r#""passed":256,"total":256"#));
+    let none = check("fn main()->unit{print(\"hidden\")}");
+    ok(&none);
+    assert!(String::from_utf8(none.stdout).unwrap().trim().ends_with(r#""obligations":[]}"#));
+    let invalid = check("proof invalid(x:u32){true}");
+    assert!(!invalid.status.success());
+    assert!(invalid.stdout.is_empty());
+
+    for (source, reason) in [
+        ("proof bad(){1/0==0}", "zero_divisor"),
+        ("proof bad(){get([0u8],1)==0u8}", "index_out_of_bounds"),
+    ] {
+        let failure = check(source);
+        assert!(!failure.status.success());
+        let json = String::from_utf8(failure.stdout).unwrap();
+        assert!(json.contains(r#""status":"trap""#));
+        assert!(json.contains(reason));
+    }
 }

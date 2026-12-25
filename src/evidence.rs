@@ -8,34 +8,46 @@ fn header(source: &str) -> String {
     format!("Veyra {VERSION} finite-v1 {}\n", source.len())
 }
 
-// Unrank the product, last binder fastest. No certificate field controls
-// the domain or the number of proof declarations.
+fn radix(ty: &Type) -> Result<u64, String> {
+    match ty {
+        Type::Bool => Ok(2),
+        Type::U8 => Ok(256),
+        _ => Err("unsupported proof domain".into()),
+    }
+}
+
+pub(super) fn domain_size(d: &Definition) -> Result<u64, String> {
+    let mut count = 1;
+    for (_, ty) in &d.params {
+        count *= radix(ty)?;
+        if count > MAX_CASES {
+            return Err("proof domain too large".into());
+        }
+    }
+    Ok(count)
+}
+
+// Unrank the product, last binder fastest. Callers supply rank < domain_size(d).
+pub(super) fn assignment(d: &Definition, mut rank: u64, env: &mut Values) -> Result<(), String> {
+    for (name, ty) in d.params.iter().rev() {
+        let base = radix(ty)?;
+        env.insert(name.clone(), Value::Scalar(rank % base));
+        rank /= base;
+    }
+    Ok(())
+}
+
+// No certificate field controls the domain or the number of proof declarations.
 fn cases(
     defs: &[Definition],
     mut visit: impl FnMut(&Definition, &Values) -> Result<(), String>,
 ) -> Result<u64, String> {
     let mut total = 0;
     for d in defs.iter().filter(|d| d.proof) {
-        let radix = |ty: &Type| match ty {
-            Type::Bool => Ok(2u64),
-            Type::U8 => Ok(256),
-            _ => Err("unsupported proof domain"),
-        };
-        let mut count = 1;
-        for (_, ty) in &d.params {
-            count *= radix(ty)?;
-            if count > MAX_CASES {
-                return Err("proof domain too large".into());
-            }
-        }
+        let count = domain_size(d)?;
         let mut env = Values::new();
         for rank in 0..count {
-            let mut n = rank;
-            for (name, ty) in d.params.iter().rev() {
-                let base = radix(ty)?;
-                env.insert(name.clone(), Value::Scalar(n % base));
-                n /= base;
-            }
+            assignment(d, rank, &mut env)?;
             visit(d, &env).map_err(|e| format!("proof '{}' case {rank}: {e}", d.name))?;
         }
         total += count;
