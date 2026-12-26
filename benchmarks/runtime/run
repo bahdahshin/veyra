@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+cd "$(dirname "$0")/../.." || exit 1
+set -euo pipefail
+export LC_ALL=C
+if [[ -x /workspace/.veyra-tools/cargo/bin/cargo ]]; then
+    export RUSTUP_HOME=/workspace/.veyra-tools/rustup
+    export PATH=/workspace/.veyra-tools/cargo/bin:$PATH
+fi
+export RUSTUP_AUTO_INSTALL=0
+unset VEYRA_RUSTC RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export CARGO_TARGET_DIR=$PWD/target
+./dev build --release --offline --locked
+vy=target/release/veyra
+rustc -vV
+"$vy" --version
+[[ $(rustc -vV | sed -n 's/^host: //p') == x86_64-unknown-linux-gnu ]] || exit 2
+git rev-parse HEAD
+grep -m1 'model name' /proc/cpuinfo
+command -v zsh >/dev/null || { echo 'Install zsh for peak RSS reporting' >&2; exit 1; }
+# Wall clock in nanoseconds. Take a separate high-water-memory reading
+# so zsh startup and its reporting path never enter the timing sample.
+measure() {
+    local label=$1 start end
+    shift
+    "$@" >/dev/null
+    for trial in 1 2 3 4 5; do
+        start=$(date +%s%N)
+        "$@" >/dev/null
+        end=$(date +%s%N)
+        echo "$label trial=$trial wall_ns=$((end-start))"
+    done
+    zsh -fc 'TIMEFMT="$1 peak_MiB=%M"; shift; time "$@" > /dev/null' zsh "$label" "$@" 2>&1
+}
+for workload in arithmetic buffer; do
+    file=examples/$workload.vy
+    measure "$workload.check" "$vy" check "$file"
+    measure "$workload.build" "$vy" build "$file" -o "$tmp/$workload"
+    measure "$workload.object" "$vy" object "$file" -o "$tmp/$workload.o"
+    "$tmp/$workload" > "$tmp/native"
+    "$vy" eval "$file" > "$tmp/reference"
+    cmp "$tmp/reference" "$tmp/native"
+    stat --format='%n bytes=%s' "$tmp/$workload" "$tmp/$workload.o"
+    objdump -drw "$tmp/$workload.o"
+done
+rustc --edition 2021 -O benchmarks/runtime/native.rs -C link-arg="$tmp/arithmetic.o" -o "$tmp/native-run"
+"$tmp/native-run"
+rustc --edition 2021 -O benchmarks/runtime/proofs.rs --extern veyra=target/release/libveyra.rlib -o "$tmp/proof-run"
+"$tmp/proof-run" examples/arithmetic.vy examples/buffer.vy
