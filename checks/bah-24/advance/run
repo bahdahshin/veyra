@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition 2021 -O "$d/layout.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/layout"
+"$work/layout"
+test "$(z3 -T:15 "$d/capacity.smt2")" = $'sat\nunsat'
+sed 's/40 cap/39 cap/' "$d/capacity.smt2" > "$work/under.smt2"
+test "$(z3 -T:15 "$work/under.smt2")" = $'sat\nsat'
