@@ -52,6 +52,7 @@
 100644 tests/examples.rs
 100644 tests/frontend.rs
 100644 tests/integrity.rs
+100644 tests/lemmas.rs
 100644 tests/o1.rs
 100644 tests/o1/grammar.rs
 100644 tests/o1/table.rs
