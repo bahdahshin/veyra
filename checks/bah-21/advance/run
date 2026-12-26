@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+cat > "$work/a.vy" <<'VY'
+fn route(f:fn(u8)->u8,i:u32)->u8{
+ f(get([f(4u8),f(8u8)],i))
+}
+VY
+"$vy" object "$work/a.vy" -o "$work/lib.o"
+for level in 0 3; do
+    rustc --edition 2021 -C opt-level="$level" -C link-arg="$work/lib.o" "$here/check.rs" -o "$work/check"
+    "$work/check" 0
+    "$work/check" 1
+    for bad in 2 4294967295; do
+        if "$work/check" "$bad"; then exit 1; else test "$?" = 37; fi
+    done
+done
