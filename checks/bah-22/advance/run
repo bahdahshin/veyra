@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+scripts/source-snapshot initial | tar -xf - --strip-components=1 -C "$work"
+probe(){
+    echo "mod $1 {"
+    awk '/^pub enum Type / {ok=1;exit} NR>1 {print last} {last=$0} END{if (!ok) exit 1}' "$2/lib.rs"
+    echo 'pub fn scan(s:&str)->String{format!("{:?}",lex(s))}'
+    echo 'use std::{path::Path,fs};'
+    sed -n '/^fn same_file(/,/^}/ { s/^fn same_file/pub fn same_file/; p; }' "$2/main.rs"
+    echo '}'
+}
+{
+    probe original "$work/src"
+    probe current src
+    cat "$here/check.rs"
+} > "$work/full.rs"
+export CARGO_PKG_VERSION=0.0.2
+rustc --edition 2021 -A unused "$work/full.rs" -o "$work/check"
+(cd "$work" && ./check)
