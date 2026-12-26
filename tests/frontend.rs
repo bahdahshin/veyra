@@ -211,3 +211,20 @@ fn reference_frontend_safeguards() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn float_proofs_are_rejected_without_changing_integer_wrapping() {
+    let source = "proof bad(){true || 1.1 == 1.1}";
+    let diagnostic = Program::load(source).unwrap_err();
+    assert_eq!(diagnostic.token.column, source.find('.').unwrap() + 1);
+    assert!(diagnostic.message.contains("unexpected character"));
+    for ty in ["f16", "bf16", "f32"] {
+        let bad = format!("proof bad(x:{ty}){{true}}");
+        assert!(Program::load(&bad).is_err());
+    }
+    let ok = Program::load(
+        "proof bytes(x:u8){x+1u8-1u8==x} proof words(){4294967295u32+1u32==0u32}",
+    )
+    .unwrap();
+    assert_eq!(ok.reports.len(), 2);
+}
