@@ -143,3 +143,15 @@ A mismatch fails the affected claim. An untested target, skipped required
 case or resource interruption leaves it unestablished. A passing sample
 provides evidence only for exercised cases. The current raw-entry harness
 covers Linux x86-64. No compiler has been certified by this document.
+
+### Generated differential cases
+
+Run `./dev test --offline --test conformance` to replay the fixed seed
+corpus in [the generator](../tests/conformance.rs). It expands 256 typed
+expression trees alongside an arithmetic oracle, checks malformed edits
+and separates type failures from syntax failures. A second test batches
+32 programs into one native execution, comparing each answer against
+its oracle with a bounded sum of mismatch indicators. The grammar includes
+both orders of higher-order composition, conditional selection, wrapping
+arithmetic and guarded division. The seed range bounds this regression
+suite only. It never replaces exhaustive proof enumeration.
