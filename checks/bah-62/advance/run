@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+"$here/profile" > "$work/results"
+cat "$work/results"
+awk '/^width=/ {if ($2 !~ /^bytes=[1-9][0-9]*$/) exit 1; n++} END{exit n!=5}' "$work/results"
