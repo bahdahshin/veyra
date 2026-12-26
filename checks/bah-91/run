@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-91
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition 2021 --test "$here/model.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/tests"
+"$work/tests"
+printf 'fn value()->u32{1}\nproof p(){value()==1}\n' > "$work/p.vy"
+target/debug/veyra certify "$work/p.vy" -o "$work/p.vpc"
+target/debug/veyra replay "$work/p.vy" "$work/p.vpc"
+sed -i 's/{1}/{2}/' "$work/p.vy"
+if target/debug/veyra replay "$work/p.vy" "$work/p.vpc" 2>"$work/log"; then exit 1; fi
+grep -q 'source mismatch' "$work/log"
