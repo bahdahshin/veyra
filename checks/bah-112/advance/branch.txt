@@ -1,0 +1,11 @@
+fn adjust(x: u8) -> u8 {
+    if x == 255u8 {
+        let low: u8 = 0u8;
+        low
+    } else {
+        let high: u8 = x + 1u8;
+        high
+    }
+}
+proof wrap(x: u8) { adjust(x) == x + 1u8 }
+fn main() -> u32 { if adjust(255u8) == 0u8 { 42 } else { 0 } }
