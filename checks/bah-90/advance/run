@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+z3 -T:60 "$here/mid.smt2" > "$work/result"
+diff -u <(printf '%s\n' sat unsat sat unsat sat) "$work/result"
