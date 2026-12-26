@@ -14,6 +14,9 @@ fi
   ulimit -t 10
   ulimit -v 524288
   ulimit -f 1024
+  if [[ -n ${VEYRA_ADMISSION:-} ]]; then
+    timeout -k 1s 15s "$VEYRA_ADMISSION" "$tmp/source.vy" || exit 1
+  fi
   timeout -k 1s 15s target/debug/veyra check "$tmp/source.vy"
 ) > "$tmp/result" 2> "$tmp/diagnostic" || {
   cat "$tmp/diagnostic" >&2
