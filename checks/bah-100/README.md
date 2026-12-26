@@ -1,0 +1,9 @@
+# Link and inspect an isolated x86-64 ELF startup and trap profile
+
+This profile creates a static x86-64 ELF with a fixed entry at 2 MiB and deliberately separate RX and RW segments. Supply an ELF loader already in long mode with a valid GDT, little-endian ordinary RAM, disabled interrupts and identity mappings for PT_LOAD memory including the BSS tail. Require x86-64 baseline features enabled, including SSE state. The loader must reserve these regions exclusively, transfer directly to _start and leave them mapped. No operating system, dynamic linker or syscall is used. Inspect the image with `checks/bah-100/run NEW_PATH` to retain it at a fresh file path.
+
+Startup establishes a downward-growing 16 KiB stack aligned to 16 before each C-ABI call and clears BSS before using it. On the normal path the fixture computes 42 and then intentionally invokes divide(1,0). A debugger should observe 42 in result, 1 in trapped and the original nonzero trap coordinates in site at stop. An unexpected return or incorrect result stores 2 in trapped. The terminal loop leaves interrupts disabled. There is no recovery or unwinding.
+
+Restrict the candidate profile to the checked fixture, pure unsigned operations, by-value buffers and reviewed fixed callback targets. Reject hosted output and unresolved helpers. Require evidence for bounds, stack high-water mark, register preservation, caller preconditions, memory ownership and nonreturning traps before adding new unsafe code. The supplied static checks inspect link layout and entry instructions. They do not validate execution, interrupt handling, worst-case stack use or hardware behavior. The Rust compiler here targets the installed x86-64 Linux core library for a no_std object. A dedicated target build, loader and an observed boot remain required.
+
+From the repository root, run `./dev build --offline --locked` then `checks/bah-100/run` with the pinned Rust toolchain on PATH.
