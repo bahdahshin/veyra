@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+target/debug/veyra object examples/freestanding.vy -o "$work/program.o"
+for misalign in 0 8; do
+    as --64 --defsym SHIFT=$misalign "$d/start.s" -o "$work/start.o"
+    ld -nostdlib -static "$work/start.o" "$work/program.o" -o "$work/image"
+    code=0
+    "$work/image" || code=$?
+    if [[ $misalign == 0 ]]; then test "$code" = 0; else test "$code" = 11; fi
+done
