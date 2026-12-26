@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+src="$work/program.vy"
+echo 'fn main()->u32{42} proof ok(){true}' > "$src"
+"$bin" certify "$src" -o "$work/original"
+echo 'proof fails(){false}' >> "$src"
+printf '#!/bin/sh\ntouch "%s/invoked"\nexit 1\n' "$work" > "$work/spy"
+chmod +x "$work/spy"
+export VEYRA_RUSTC="$work/spy"
+reject() {
+    if "$bin" "$@" > "$work/stdout" 2> "$work/stderr"; then exit 1; fi
+    test ! -s "$work/stdout"
+    test ! -e "$work/invoked"
+    test -s "$work/stderr"
+}
+for cmd in certify build object emit-rust; do
+    reject "$cmd" "$src" -o "$work/new"
+    test ! -e "$work/new"
+    grep -q counterexample "$work/stderr"
+    cp "$work/original" "$work/old"
+    reject "$cmd" "$src" -o "$work/old"
+    cmp "$work/old" "$work/original"
+done
+reject replay "$src" "$work/original"
+reject run "$src"
