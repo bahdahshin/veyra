@@ -88,3 +88,55 @@ pub(super) fn check_all_lengths() {
         ok(&Command::new(bin).output().unwrap());
     }
 }
+
+#[test]
+fn generated_composition_preserves_choice_and_order() {
+    let source = include_str!("../../library/composition/pipeline.vy");
+    let program = accepts(source);
+    assert_eq!(program.reports.len(), 1);
+    assert!(program.reports[0].contains(", 2048 cases;"));
+    // These functions do not commute. Reversing calls must invalidate the proof.
+    let reversed = source.replace("f(g(x))", "g(f(x))");
+    assert!(veyra::Program::load(&reversed)
+        .unwrap_err()
+        .to_string()
+        .contains("proof 'nested_selection' false"));
+    let tmp = Temp::new();
+    fs::write(
+        tmp.0.join("caller.rs"),
+        r#"
+use generated::*;
+type Unary = extern "C" fn(u8) -> u8;
+type Select = extern "C" fn(bool) -> Unary;
+type Compose = extern "C" fn(Unary, Unary, u8) -> u8;
+type Dispatch = extern "C" fn(Select, bool, u8) -> u8;
+extern "C" fn step(x: u8) -> u8 { x.wrapping_add(1) }
+extern "C" fn scale(x: u8) -> u8 { x.wrapping_add(x) }
+extern "C" fn oracle(flag: bool) -> Unary { if flag { scale } else { step } }
+fn main() {
+    let choose: Select = vy_fn_choose;
+    let dispatch: Dispatch = vy_fn_dispatch;
+    let compose: Compose = vy_fn_compose_at;
+    for mask in 0..8 {
+        let (a,b,c)=(mask & 4 != 0,mask & 2 != 0,mask & 1 != 0);
+        let (f,g,h) = (choose(a),choose(b),choose(c));
+        for x in 0..=u8::MAX {
+            let expected = oracle(a)(oracle(b)(oracle(c)(x)));
+            assert_eq!(compose(f,g,h(x)),expected);
+            assert_eq!(f(compose(g,h,x)),expected);
+            assert_eq!(compose(oracle(a),oracle(b),oracle(c)(x)),expected);
+            assert_eq!(dispatch(choose,a,x),oracle(a)(x));
+            assert_eq!(dispatch(oracle,a,x),oracle(a)(x));
+        }
+    }
+}
+"#,
+    )
+    .unwrap();
+    for mode in [Mode::Hosted, Mode::Freestanding] {
+        let code = emit(&program, mode).unwrap();
+        assert!(!code.contains("nested_selection"));
+        let bin = compile_buffer_caller(&tmp.0, &code);
+        ok(&Command::new(bin).output().unwrap());
+    }
+}
