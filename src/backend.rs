@@ -7,13 +7,24 @@ pub enum Mode {
     Hosted,
     Freestanding,
 }
+// Reserve disjoint namespaces for source functions, ABI structs, parameters
+// and local temporaries. Definitions and uses share the same spelling.
+fn symbol(name: &str) -> String {
+    format!("vy_fn_{name}")
+}
+fn buffer_name(length: usize) -> String {
+    format!("VyBuf{length}")
+}
+fn parameter(index: usize) -> String {
+    format!("p{index}")
+}
 fn rust_type(t: &Type) -> String {
     match t {
         Type::U8 => "u8".into(),
         Type::U32 => "u32".into(),
         Type::Bool => "bool".into(),
         Type::Unit => "()".into(),
-        Type::Buffer(n) => format!("VyBuf{n}"),
+        Type::Buffer(n) => buffer_name(*n),
         Type::Fn(params, result) => format!(
             "extern \"C\" fn({}) -> {}",
             params.iter().map(rust_type).collect::<Vec<_>>().join(","),
@@ -92,7 +103,7 @@ impl Generator {
                     format!("{n}{}", rust_type(t))
                 }
             }
-            Kind::Name(n) => env.get(n).cloned().unwrap_or_else(|| format!("vy_fn_{n}")),
+            Kind::Name(n) => env.get(n).cloned().unwrap_or_else(|| symbol(n)),
             Kind::Buffer(items) => {
                 let mut bindings = String::new();
                 let mut names = vec![];
@@ -192,19 +203,19 @@ impl Generator {
             .params
             .iter()
             .enumerate()
-            .map(|(i, (n, _))| (n.clone(), format!("p{i}")))
+            .map(|(i, (n, _))| (n.clone(), parameter(i)))
             .collect();
         let params = d
             .params
             .iter()
             .enumerate()
-            .map(|(i, (_, t))| format!("p{i}:{}", rust_type(t)))
+            .map(|(i, (_, t))| format!("{}:{}", parameter(i), rust_type(t)))
             .collect::<Vec<_>>()
             .join(",");
         let body = self.expr(&d.body, &env);
         format!(
-            "#[no_mangle]\npub extern \"C\" fn vy_fn_{}({params}) -> {} {{ {body} }}\n",
-            d.name,
+            "#[no_mangle]\npub extern \"C\" fn {}({params}) -> {} {{ {body} }}\n",
+            symbol(&d.name),
             rust_type(&d.result)
         )
     }
@@ -236,7 +247,8 @@ pub fn emit(program: &Program, mode: Mode) -> Result<String> {
     }
     for n in types {
         out += &format!(
-            "#[repr(C)]\n#[derive(Clone,Copy)]\npub struct VyBuf{n} {{ pub data:[u8;{n}] }}\n"
+            "#[repr(C)]\n#[derive(Clone,Copy)]\npub struct {} {{ pub data:[u8;{n}] }}\n",
+            buffer_name(n)
         );
     }
     let mut gen = Generator { counter: 0, mode };
@@ -246,9 +258,9 @@ pub fn emit(program: &Program, mode: Mode) -> Result<String> {
     if mode == Mode::Hosted {
         let main = program.entry()?;
         let output = if main.result == Type::Unit {
-            "vy_fn_main();"
+            format!("{}();", symbol("main"))
         } else {
-            "println!(\"{}\",vy_fn_main());"
+            format!("println!(\"{{}}\",{}());", symbol("main"))
         };
         out+=&format!("fn main() {{ {output} use std::io::Write; if std::io::stdout().flush().is_err() {{ eprintln!(\"veyra runtime: output failed\"); std::process::exit(1); }} }}\n");
     }
