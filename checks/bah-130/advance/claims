@@ -1,0 +1,11 @@
+68 3pop 43 48ffc3 checked increment
+180 3pop 13 4c39fb index guard under vector capacity contract
+719 3pop 31 ff1500000000 token string clone on live loan
+243 6expect 81 488b7c2410 valid clone bytes
+589 unresolved - - Global layout erased
+590 unresolved - - zero size clone erased
+66 unresolved - - unchecked UTF-8 construction
+163 6expect 86 488b742430 borrowed literal remains live
+164 6expect 8e ff1500000000 bcmp dispatch only
+591 unresolved - - allocation and slice copy inside external clone
+150 6expect 1bb ff1500000000 exceptional deallocation
