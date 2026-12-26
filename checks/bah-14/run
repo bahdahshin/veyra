@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+if [[ -x /workspace/.veyra-tools/cargo/bin/rustc ]]; then
+    export RUSTUP_HOME=/workspace/.veyra-tools/rustup
+    export PATH=/workspace/.veyra-tools/cargo/bin:$PATH
+fi
+export CARGO_TARGET_DIR="$PWD/target"
+./dev build --offline --locked
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+rustc --edition=2021 --test checks/bah-14/check.rs --extern veyra=target/debug/libveyra.rlib -o "$tmp/check"
+"$tmp/check" --test-threads=1
