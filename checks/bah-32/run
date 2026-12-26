@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=checks/bah-32
+export LC_ALL=C
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+rustc --edition 2021 -C opt-level=0 --emit llvm-ir "$d/probe.rs" -o "$tmp/probe.ll"
+grep -Fq 'target triple = "x86_64-unknown-linux-gnu"' "$tmp/probe.ll"
+awk -f "$d/landmarks.awk" "$tmp/probe.ll"
+sed 's/ptr align 1 %_12, ptr align 1 %s.0/ptr align 1 %s.0, ptr align 1 %_12/' "$tmp/probe.ll" > "$tmp/reversed.ll"
+if awk -f "$d/landmarks.awk" "$tmp/reversed.ll"; then
+    echo 'Reversed copy accepted' >&2
+    exit 1
+fi
+result=$(z3 -T:15 "$d/model.smt2")
+if [[ $result != $'sat\nsat\nunsat\nsat' ]]; then
+    echo "Unexpected solver transcript: $result" >&2
+    exit 1
+fi
