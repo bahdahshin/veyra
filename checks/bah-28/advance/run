@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition 2021 -O --emit llvm-ir checks/bah-28/probe.rs -o "$work/clone.ll"
+sed -n '/^define .*@clone_bytes(/,/^}/p' "$work/clone.ll" > "$work/body"
+awk -f "$d/check.awk" "$work/body"
+for edit in '%bad = load i8, ptr %1' 'call void @escape(ptr %1)' '%bad = load i8, ptr %input'; do
+    sed "/^  %1 = getelementptr/a\\  $edit" "$work/body" > "$work/changed"
+    if awk -f "$d/check.awk" "$work/changed"; then exit 1; fi
+done
