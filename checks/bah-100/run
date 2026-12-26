@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-100
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export LC_ALL=C
+target/debug/veyra object examples/freestanding.vy -o "$work/core.o"
+rustc --edition=2021 --crate-type=lib --emit=obj -C panic=abort -C relocation-model=static -C no-redzone=yes "$here/boot.rs" -o "$work/boot.o"
+ld -nostdlib -static -T "$here/layout.ld" "$work/boot.o" "$work/core.o" -o "$work/image"
+nm -u "$work/image" > "$work/imports"
+test ! -s "$work/imports"
+readelf -Wl "$work/image" > "$work/segments"
+awk '/LOAD/ {n++; if(n==1 && /R E/) x++; if(n==2 && /RW /) w++}
+     /INTERP|DYNAMIC/ {exit 1}
+     END {if(n!=2 || !x || !w) exit 1}' "$work/segments"
+objdump -d "$work/image" > "$work/code"
+grep -E 'call.*<vy_fn_(divide|kernel_value)>' "$work/code"
+grep -E 'cli|hlt|rep stos' "$work/code"
+nm "$work/image" | grep ' B stack_top$'
+if [[ $# == 1 ]]; then (set -C; cat "$work/image" > "$1"); fi
