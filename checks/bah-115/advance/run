@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+rustc -vV
+grep -m1 'model name' /proc/cpuinfo
+rustc --edition 2021 -O --emit=obj "$here/bench.rs" -o "$work/test.o"
+if ! ldconfig -p | grep 'libblas.so.3 ' >/dev/null; then
+    echo "SKIP CBLAS provider unavailable"
+    [[ ${BLAS_REQUIRED:-0} != 1 ]]
+    exit
+fi
+rustc --edition 2021 -O "$here/bench.rs" -C link-arg=-l:libblas.so.3 -o "$work/bench"
+provider=$(ldd "$work/bench" | awk '/libblas.so.3 /{print $3}')
+readlink -f "$provider"
+sha256sum "$provider"
+"$work/bench"
