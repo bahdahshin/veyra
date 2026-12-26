@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=checks/bah-31
+export LC_ALL=C
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+grep -Fxq '8e ff1500000000 90: R_X86_64_GOTPCREL bcmp-0x4' proofs/callers.x86_64
+grep -Fxq '94 85c0' proofs/callers.x86_64
+grep -Fxq '96 0f84c1000000' proofs/callers.x86_64
+grep -o 'self\.expect("[^"]*")' src/lib.rs > "$tmp/sites"
+[[ $(wc -l < "$tmp/sites") == $(grep -o 'self\.expect(' src/lib.rs | wc -l) ]]
+mapfile -t literals < <(cut -d '"' -f2 "$tmp/sites" | sort -u)
+rustc --edition 2021 -O "$d/compare.rs" -o "$tmp/check"
+nm -D "$tmp/check" | grep -E ' U bcmp(@|$)'
+"$tmp/check" "${literals[@]}"
