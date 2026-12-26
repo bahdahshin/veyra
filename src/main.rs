@@ -223,15 +223,7 @@ fn run() -> Result<u8, String> {
         let source = fs::read_to_string(source_path)
             .map_err(|e| format!("{}: {e}", source_path.display()))?;
         let replay = command == "replay";
-        let source_path = source_path.to_owned();
-        // The recursive replay interpreter must reach the language depth
-        // limit even on platforms with a small default stack.
-        return std::thread::Builder::new()
-            .stack_size(32 * 1024 * 1024)
-            .spawn(move || proof_command(replay, &source_path, &source, &certificate))
-            .map_err(|e| e.to_string())?
-            .join()
-            .map_err(|_| "proof worker failed".to_string())?;
+        return proof_command(replay, source_path, &source, &certificate);
     }
     let mut output = None;
     let mut free = false;
@@ -325,7 +317,16 @@ fn run() -> Result<u8, String> {
     Ok(0)
 }
 fn main() -> ExitCode {
-    match run() {
+    // Parsing, annotation, replay, emission and destruction all process nested
+    // trees. Keep them on one explicitly sized stack, including error paths.
+    let result = std::thread::Builder::new()
+        .name("veyra".into())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(run)
+        .map_err(|e| format!("cannot start compiler worker: {e}"))
+        .and_then(|worker| worker.join().map_err(|_| "compiler worker failed".into()))
+        .and_then(|result| result);
+    match result {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
             eprintln!("{e}");

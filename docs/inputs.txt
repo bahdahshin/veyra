@@ -53,5 +53,6 @@
 100644 tests/o1/grammar.rs
 100644 tests/o1/table.rs
 100644 tests/o3.rs
+100644 tests/stack.rs
 100644 verification/baseline.sha256
 100755 veyra
