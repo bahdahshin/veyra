@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=checks/bah-28
+export LC_ALL=C
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+rustc --edition 2021 -C opt-level=0 -C debuginfo=0 --emit llvm-ir "$d/probe.rs" -o "$tmp/probe.ll"
+grep -Fq 'target triple = "x86_64-unknown-linux-gnu"' "$tmp/probe.ll"
+awk -f "$d/clone.awk" "$tmp/probe.ll"
+reject() {
+    if awk -f "$d/clone.awk" "$tmp/mutant.ll"; then
+        echo "Accepted invalid $1" >&2
+        exit 1
+    fi
+}
+sed '/^define .*6GlobalNt.*5clone5Clone5clone/,/^}/s/^  ret void$/  %peek = load i8, ptr %self\n  ret void/' "$tmp/probe.ll" > "$tmp/mutant.ll"
+reject read
+sed 's/getelementptr inbounds i8, ptr %self, i64 16$/getelementptr inbounds i8, ptr %self, i64 15/' "$tmp/probe.ll" > "$tmp/mutant.ll"
+reject offset
