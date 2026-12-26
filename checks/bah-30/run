@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=checks/bah-30
+export LC_ALL=C
+# Anchor on the helper name, since other functions reuse these offsets.
+actual=$(sed -n '/^6expect$/,$p' proofs/callers.x86_64 |
+    sed -n '/^11 /p; /^31 /p; /^4d /p; /^7a /,/^8e /p')
+expected='11 4889542430
+31 4989ce
+4d 488d7c2408
+7a 4c39742418
+7f 751b
+81 488b7c2410
+86 488b742430
+8b 4c89f2
+8e ff1500000000 90: R_X86_64_GOTPCREL bcmp-0x4'
+[[ $actual == "$expected" ]]
+result=$(z3 -T:15 "$d/model.smt2")
+if [[ $result != $'sat\nsat\nunsat\nsat\nsat' ]]; then
+    echo "Unexpected solver transcript: $result" >&2
+    exit 1
+fi
