@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-90
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+z3 -T:15 "$here/fold.smt2" > "$work/result"
+diff -u <(printf '%s\n' sat sat sat sat unsat sat unsat) "$work/result"

@@ -1,0 +1,9 @@
+# Prove a full-width countdown fold invariant and disjoint writes
+
+Z3 discharges reusable arithmetic premises for a proposed countdown fold over two disjoint byte slices with the same length. Natural n and remaining r satisfy 0 ≤ r ≤ n ≤ 2³²−1. A live iteration reads and writes index r−1, then decreases r. Its visited suffix is [r,n). The unvisited prefix and processed suffix cover each byte once. The model checks the induction step for processing count, decreasing measure, valid divisors, disjoint address ranges on a 64-bit target and preservation of a pointwise mapping under a functional store. An arbitrary array of byte values models structured data. The same property can be instantiated with any pure total byte transform f.
+
+Base case r=n has an empty processed suffix. Assume each suffix cell j satisfies output[j] = f(input[j]). For arbitrary j in the new suffix the solver uses this assumption at j only when j is in the old suffix. No alias is allowed between inputs and outputs. Exclusive permission for the destination and availability of both slices are caller requirements, not inferred from numerical disjointness. On exit r=0, all cells satisfy the mapping. Extensional equality for two implementations follows for the same input and same total f, by applying the property to each index. The contract can travel across module boundaries only if the importer validates the implementation and its assumptions independently.
+
+These are external arithmetic and array obligations for the design. They do not add new Veyra binders, axioms, a solver dependency to the compiler or an automated proof of Veyra memory semantics. The runner expects Z3 on PATH and requires counterexamples after removing the progress and disjointness hypotheses.
+
+From the repository root, run `./dev build --offline --locked` then `checks/bah-90/run` with the pinned Rust toolchain on PATH.
