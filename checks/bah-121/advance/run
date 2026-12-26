@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+printf 'phase\tcode\n'
+reject() {
+    echo "$3" > "$work/mutant.vy"
+    if "$bin" check "$work/mutant.vy" --json --freestanding > "$work/result"; then exit 1; fi
+    grep -Fq "\"code\":\"$2\",\"category\":\"$1\"" "$work/result" || { cat "$work/result"; exit 1; }
+    printf '%s\t%s\n' "$1" "$2"
+}
+reject syntax VY1001 'fn f()->u32{1+}'
+reject type VY2003 'fn f()->u32{missing}'
+reject type VY2002 'fn f()->u32{1} fn f()->u32{2}'
+reject proof VY3001 'proof p(){1/0==1}'
+reject proof VY3002 'proof p(){false}'
+reject resource VY4001 'proof p(a:u8,b:u8,c:bool){true}'
+reject backend VY5001 'fn main()->unit{print("x")}'
+echo 'fn main()->u32{4294967295+2}' > "$work/base.vy"
+"$bin" object "$work/base.vy" -o "$work/base.o"
+test "$("$bin" eval "$work/base.vy")" = 1
+for op in '-' '*'; do
+    sed "s/+/$op/" "$work/base.vy" > "$work/live.vy"
+    got=$("$bin" eval "$work/live.vy")
+    test "$got" != 1
+    test "$("$bin" run "$work/live.vy")" = "$got"
+done
+echo '5/5 phases, 7/7 expected diagnostic IDs, 2/2 live changes distinguished'
