@@ -1,0 +1,7 @@
+# Implement checked tensor views and a CPU reference for shape and arithmetic rules
+
+The Rust reference uses immutable f32 storage on the CPU. The element type and device are fixed by the CpuF32 type, while shape length gives the rank. Constructors keep dimensions, strides and backing storage together. The last contiguous axis varies fastest. Transpose swaps strides without copying bytes. A reshape requires contiguous input and matching element count. Broadcast arithmetic aligns the rightmost axes first, including singleton expansion to a zero-size axis. Matmul initially accepts matrices only. Stable softmax operates independently on the final axis of finite inputs.
+
+No mutable view or unsafe indexing is exposed. Shared storage uses Rust reference counting. Writes allocate a fresh contiguous result, so a broadcasted view cannot become a destination for overlapping writes. Products, byte sizes, index arithmetic, strides and allocation requests are checked. Fixtures exercise zero dimensions, reported shape conflicts, noncontiguous reads and large softmax logits. This reference supplies test oracles for a future compiler implementation. It does not extend Veyra syntax, promise identical exponential rounding on every device, or expose CPU memory as a device pointer.
+
+From the repository root, run `./dev build --offline --locked` then `checks/bah-107/run` with the pinned Rust toolchain on PATH.

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-107
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition 2021 --test "$here/model.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/tests"
+"$work/tests"
