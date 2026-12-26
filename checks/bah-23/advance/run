@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+./dev build --release --locked --offline --lib
+objdump -drw "${CARGO_TARGET_DIR:-target}/release/libveyra.rlib" > "$work/dump"
+
+rustc --edition 2021 checks/bah-34/replay.rs -o "$work/replay"
+"$work/replay" "$work/dump"
+test "$(z3 -T:15 "$d/steps.smt2")" = $'sat\nsat\nunsat'
+sed 's/(bvult (inc x) n)/(bvule (inc x) n)/' "$d/steps.smt2" > "$work/bad.smt2"
+test "$(z3 -T:15 "$work/bad.smt2")" = $'sat\nsat\nsat'
