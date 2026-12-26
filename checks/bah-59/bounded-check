@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+[[ $# == 0 ]] || { echo 'Expected Veyra source on stdin' >&2; exit 2; }
+ulimit -c 0
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+timeout -k 1s 15s head -c 262145 > "$tmp/source.vy"
+if (( $(wc -c < "$tmp/source.vy") > 262144 )); then
+    echo 'Source exceeds the 256 KiB local admission limit' >&2
+    exit 2
+fi
+(
+  ulimit -t 10
+  ulimit -v 524288
+  ulimit -f 1024
+  timeout -k 1s 15s target/debug/veyra check "$tmp/source.vy"
+) > "$tmp/result" 2> "$tmp/diagnostic" || {
+  cat "$tmp/diagnostic" >&2
+  echo 'No successful verification result' >&2
+  exit 1
+}
+cat "$tmp/result"
