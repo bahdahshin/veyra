@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+rustc --edition=2021 "$here/admit.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/admit"
+export VEYRA_ADMISSION="$work/admit"
+wrapper=checks/bah-59/bounded-check
+echo 'proof p(a:u8,b:u8){a==a}' > "$work/cases"
+"$wrapper" < "$work/cases" > "$work/result"
+grep -Fq 'verified p' "$work/result"
+echo 'proof q(){true}' >> "$work/cases"
+if "$wrapper" < "$work/cases" > "$work/result" 2> "$work/error"; then exit 1; fi
+test ! -s "$work/result"
+grep -q 'aggregate case limit' "$work/error"
+if echo 'proof fail(){false}' | "$wrapper" > "$work/result" 2> "$work/error"; then exit 1; fi
+grep -q counterexample "$work/error"
+test ! -s "$work/result"
