@@ -11,8 +11,9 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
 pin=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
 host=x86_64-unknown-linux-gnu
 export RUSTUP_AUTO_INSTALL=0
+solver=$(command -v z3) || fail "Install Z3 to record release evidence"
 tools=$(rustc --print sysroot)/bin
-export PATH="$tools:/usr/bin:/bin"
+export PATH="$tools:/usr/bin:/bin:$(dirname "$solver")"
 [[ $(rustc --version) == "rustc $pin "* ]] || fail "Expected Rust $pin"
 [[ $(cargo --version) == "cargo $pin "* ]] || fail "Expected Cargo $pin"
 rustc -vV | grep -Fx "host: $host" || fail "Unsupported host"
@@ -38,16 +39,30 @@ for pass in first second; do
             "${clean[@]}" cargo test --release --locked --offline --no-fail-fast
         fi
         bin=target/release/veyra
+        # Bind evidence to the same committed files used for this build.
+        "${clean[@]}" "$bin" certify examples/buffer.vy -o buffer.vpc
+        "${clean[@]}" "$bin" replay examples/buffer.vy buffer.vpc > replay.log
+        if [[ $pass == first ]]; then
+            sha256sum Cargo.lock Cargo.toml rust-toolchain.toml src/*.rs src/evidence/*.rs \
+                scripts/check-* proofs/* examples/buffer.vy > inputs.sha256
+            for suite in arithmetic indexing representation tuples cursor; do
+                echo "Checking $suite"
+                "${clean[@]}" "scripts/check-$suite" 2>&1 | tee "$suite.log"
+            done
+        fi
         [[ $("$bin" --version) == "Veyra $version" ]]
         "$bin" check examples/buffer.vy
         [[ $("${clean[@]}" "$bin" run examples/buffer.vy) == 31 ]]
     )
 done
 cmp "$tmp/first/target/release/veyra" "$tmp/second/target/release/veyra"
+cmp "$tmp/first/buffer.vpc" "$tmp/second/buffer.vpc"
+cmp "$tmp/first/replay.log" "$tmp/second/replay.log"
 out="build/veyra-$version-$host-$commit"
 mkdir -p build
 mkdir "$out"
 cp "$tmp/first/target/release/veyra" "$out/"
+cp "$tmp/first/"{buffer.vpc,inputs.sha256,*.log} "$out/"
 {
     echo "commit=$commit"
     echo "version=$version"
@@ -56,9 +71,13 @@ cp "$tmp/first/target/release/veyra" "$out/"
     sha256sum Cargo.lock rust-toolchain.toml
     rustc -vV
     cargo -V
+    echo "extraction=Veyra built-in finite-v1, native disassembly with objdump"
+    z3 --version
+    objdump --version | sed -n "1p"
+    sha256sum "$(command -v z3)" "$(command -v objdump)" "$(command -v awk)"
     cc --version
     ld --version
     cat /etc/os-release
 } > "$out/provenance.txt"
-(cd "$out" && sha256sum veyra provenance.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+(cd "$out" && sha256sum veyra provenance.txt buffer.vpc inputs.sha256 *.log > SHA256SUMS && sha256sum -c SHA256SUMS)
 echo "$out"
