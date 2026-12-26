@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-92
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+for mode in cli test; do
+    flags=()
+    if [[ $mode == test ]]; then flags+=(--test); fi
+    rustc --edition 2021 "${flags[@]}" "$here/deps.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/$mode"
+done
+"$work/test"
+"$work/cli" examples/buffer.vy > "$work/report"
+grep -Fx 'increment_wraps: [increment]' "$work/report"
+grep -Fx 'buffer_invariant: [select]' "$work/report"

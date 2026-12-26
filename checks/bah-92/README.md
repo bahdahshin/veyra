@@ -1,0 +1,7 @@
+# Report transitive proof dependencies and assumption boundaries
+
+Build the reporting tool with the rustc command in run, omitting the test option. Invoke it with one .vy file. The output lists proof names and every reachable named function in sorted order, including functions passed as arguments. Traversing skipped branches deliberately overapproximates dependencies. Veyra forbids local shadowing of earlier functions. A later declaration can reuse the name of an earlier local, so the walk resolves names only against the preceding environment at each definition.
+
+A report is available for well-typed files even when a proof fails. It supplies no truth verdict. Pair it with check --proof-json and the certify/replay commands. The report includes trusted components and identifies the full source as the current invalidation boundary. A future incremental cache must bind each proof to its source, full transitive definitions, resolved types and identities, proof rules, toolchain, target and budgets. On any mismatch or unknown effect, recheck. Never reuse edited proof certificates. Candidate tactics may propose evidence, but only the trusted checker may accept it. No tactic, solver or proof cache is enabled here. Richer binder domains require corresponding replay and counterexample support first.
+
+From the repository root, run `./dev build --offline --locked` then `checks/bah-92/run` with the pinned Rust toolchain on PATH.
