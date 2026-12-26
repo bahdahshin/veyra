@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+compiler=target/debug/veyra
+mkdir "$work/temporary"
+export TMPDIR="$work/temporary"
+src="$work/two words λ.vy"
+out="$work/previous program"
+printf old > "$out"
+reject() {
+  local expected=$1
+  shift
+  if "$compiler" "$@" > "$work/stdout" 2> "$work/stderr"; then exit 1; else test "$?" -eq 1; fi
+  test ! -s "$work/stdout"
+  grep -Fq -- "$expected" "$work/stderr"
+  test -z "$(ls -A "$TMPDIR")"
+}
+reject "$src" check "$src"
+reject 'output supplied twice' build "$src" -o "$out" -o "$out"
+printf 'proof bad(){false}\nfn main()->u32{7}\n' > "$src"
+reject 'counterexample' build "$src" -o "$out"
+printf old | cmp - "$out"
+printf 'fn main()->u32{7}\n' > "$src"
+cp "$src" "$work/original"
+ln "$src" "$work/alias"
+reject 'must not overwrite source' build "$src" -o "$work/alias"
+cmp "$src" "$work/original"
+"$compiler" build "$src" -o "$out"
+printf '7\n' > "$work/want"
+"$out" | cmp - "$work/want"
+cp "$out" "$work/good"
+VEYRA_RUSTC="$work/absent" reject 'required Rust compiler unavailable' build "$src" -o "$out"
+cmp "$work/good" "$out"
+test -z "$(find "$work" -name '.veyra-output-*' -print -quit)"
