@@ -51,10 +51,21 @@ impl Drop for Temporary {
 fn compiler() -> std::ffi::OsString {
     env::var_os("VEYRA_RUSTC").unwrap_or_else(|| "rustc".into())
 }
-fn compile(code: &str, object: bool, output: &Path) -> Result<(), String> {
+struct Emission {
+    mode: Mode,
+    code: String,
+}
+impl Emission {
+    fn generate(program: &Program, mode: Mode) -> Result<Self, String> {
+        let code = backend::emit(program, mode).map_err(|e| e.to_string())?;
+        Ok(Self { mode, code })
+    }
+}
+fn compile(emission: Emission, output: &Path) -> Result<(), String> {
+    let object = emission.mode == Mode::Freestanding;
     let temp = Temporary::new().map_err(|e| e.to_string())?;
     let input = temp.0.join("program.rs");
-    fs::write(&input, code).map_err(|e| e.to_string())?;
+    fs::write(&input, emission.code).map_err(|e| e.to_string())?;
     // Windows linkers can append .exe to an extensionless output path.
     // Use the host extension internally, preserving the caller's exact -o path.
     let built = temp.0.join("program").with_extension(if object {
@@ -314,13 +325,13 @@ fn run() -> Result<u8, String> {
                 .map_err(|e| e.to_string())?;
         }
         "run" => {
-            let code = backend::emit(&program, Mode::Hosted).map_err(|e| e.to_string())?;
+            let emission = Emission::generate(&program, Mode::Hosted)?;
             let temp = Temporary::new().map_err(|e| e.to_string())?;
             let bin = temp
                 .0
                 .join("executable")
                 .with_extension(env::consts::EXE_EXTENSION);
-            compile(&code, false, &bin)?;
+            compile(emission, &bin)?;
             let status = Command::new(&bin).status().map_err(|e| e.to_string())?;
             return Ok(status.code().unwrap_or(1).clamp(0, 255) as u8);
         }
@@ -330,12 +341,12 @@ fn run() -> Result<u8, String> {
             } else {
                 Mode::Hosted
             };
-            let code = backend::emit(&program, mode).map_err(|e| e.to_string())?;
+            let emission = Emission::generate(&program, mode)?;
             let output = output.unwrap();
             if command == "emit-rust" {
-                fs::write(output, code).map_err(|e| e.to_string())?;
+                fs::write(output, emission.code).map_err(|e| e.to_string())?;
             } else {
-                compile(&code, command == "object", &output)?;
+                compile(emission, &output)?;
             }
         }
     }

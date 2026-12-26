@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+echo 'fn main()->u32{42}' > "$work/input.vy"
+"$bin" build "$work/input.vy" -o "$work/main"
+test "$("$work/main")" = 42
+"$bin" object "$work/input.vy" -o "$work/app.o"
+nm --defined-only "$work/app.o" > "$work/symbols"
+grep -E ' T vy_fn_main$' "$work/symbols"
+if grep -q ' T main$' "$work/symbols"; then exit 1; fi
+if "$bin" object examples/greeting.vy -o "$work/unsupported.o"; then exit 1; fi
+test ! -e "$work/unsupported.o"
