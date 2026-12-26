@@ -1,3 +1,4 @@
+mod diagnostics;
 mod evidence;
 mod proof_feedback;
 use std::env;
@@ -12,7 +13,7 @@ use veyra::{
 };
 
 fn usage() -> String {
-    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nAll commands typecheck and verify every proof before output.\nobject emits no_std native code; supply veyra_trap when embedding.\n")
+    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json]\n       veyra check FILE --json [--hosted|--freestanding]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nAll commands typecheck and verify every proof before output.\nobject emits no_std native code; supply veyra_trap when embedding.\n")
 }
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Temporary(PathBuf);
@@ -209,6 +210,17 @@ fn run() -> Result<u8, String> {
     }
     let command = &args[0];
     let source_path = Path::new(&args[1]);
+    if command == "check" && args.get(2).map(String::as_str) == Some("--json") {
+        let mode = match &args[3..] {
+            [] => None,
+            [option] if option == "--hosted" => Some(Mode::Hosted),
+            [option] if option == "--freestanding" => Some(Mode::Freestanding),
+            _ => return Err(usage()),
+        };
+        let source = fs::read_to_string(source_path)
+            .map_err(|e| format!("{}: {e}", source_path.display()))?;
+        return Ok(diagnostics::check(source_path, &source, mode));
+    }
     if command == "check" && args[2..] == ["--proof-json"] {
         let source = fs::read_to_string(source_path)
             .map_err(|e| format!("{}: {e}", source_path.display()))?;
