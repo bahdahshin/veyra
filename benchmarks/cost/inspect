@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+cd "$(dirname "$0")/../.." || exit 1
+set -euo pipefail
+export LC_ALL=C
+if [[ -x /workspace/.veyra-tools/cargo/bin/cargo ]]; then
+    export RUSTUP_HOME=/workspace/.veyra-tools/rustup
+    export PATH=/workspace/.veyra-tools/cargo/bin:$PATH
+fi
+export RUSTUP_AUTO_INSTALL=0
+unset VEYRA_RUSTC RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export CARGO_TARGET_DIR=$PWD/target
+./dev build --release --offline --locked
+vy=target/release/veyra
+rustc -vV
+"$vy" --version
+[[ $(rustc -vV | sed -n 's/^host: //p') == x86_64-unknown-linux-gnu ]] || exit 2
+source_file=benchmarks/cost/probe.vy
+objdump --version | sed -n '1p'
+"$vy" check "$source_file"
+"$vy" emit-rust "$source_file" --freestanding -o "$tmp/probe.rs"
+"$vy" object "$source_file" -o "$tmp/probe.o"
+echo 'Source-level temporaries'
+cat "$tmp/probe.rs"
+echo 'Function sizes and undefined references'
+nm -S --radix=d "$tmp/probe.o"
+readelf -Ws "$tmp/probe.o"
+echo 'Instructions and relocation targets'
+objdump -drw "$tmp/probe.o"
+# A changed dependency or missing function invalidates the interpretation.
+nm --undefined-only "$tmp/probe.o" | awk '{print $NF}' | sort > "$tmp/helpers"
+diff -u <(printf '%s\n' memcpy veyra_trap) "$tmp/helpers"
+nm --defined-only "$tmp/probe.o" | awk '$2=="T" {print $3}' | sort > "$tmp/exports"
+diff -u <(printf 'vy_fn_%s\n' byte_at copy_block increment known send_twice via_pointer) "$tmp/exports"
