@@ -1,9 +1,21 @@
 #!/usr/bin/env bash
-set -eu
-root=${1:-.}
-awk '
-  /^\[/ { package_section = $0 ~ /^\[package\][[:space:]]*$/ }
-  package_section && /^[[:space:]]*license(-file)?[[:space:]]*=[[:space:]]*"[^"]+"/ { print; found=1 }
-  END { if (!found) { print "No recognized package license declaration. Request owner review."; exit 2 } }
-' "$root/Cargo.toml"
+set -euo pipefail
+root=$(realpath -- "${1:-.}")
+fail() { echo "Distribution metadata needs owner review: $*" >&2; exit 2; }
+test -f "$root/Cargo.toml" || fail "missing manifest"
+mapfile -t entries < <(awk '
+  /^[[:space:]]*\[/ { pkg = $0 ~ /^[[:space:]]*\[package\][[:space:]]*$/ }
+  pkg && /^[[:space:]]*license(-file)?[[:space:]]*=/ { print }
+' "$root/Cargo.toml")
+(( ${#entries[@]} == 1 )) || fail "expected one package license declaration"
+pattern='^[[:space:]]*(license|license-file)[[:space:]]*=[[:space:]]*"([^"]+)"[[:space:]]*(#.*)?$'
+[[ ${entries[0]} =~ $pattern ]] || fail "unsupported declaration"
+kind=${BASH_REMATCH[1]}
+value=${BASH_REMATCH[2]}
+[[ $value =~ [^[:space:]] ]] || fail "blank value"
+if [[ $kind == license-file ]]; then
+    [[ $value != /* ]] || fail "expected a relative path"
+    file=$(realpath -e -- "$root/$value") || fail "missing file"
+    [[ $file == "$root/"* && -f $file && -s $file ]] || fail "expected nonempty package file"
+fi
 echo 'Declaration found. Confirm rights, text and notices with the owner before distribution.'
