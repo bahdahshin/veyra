@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+rustc --edition 2021 --extern veyra=target/debug/libveyra.rlib "$here/check.rs" -o "$work/check"
+cd "$work"
+./check
+rustc --edition 2021 --crate-type lib --emit=obj nested.rs -o nested.o
+nm nested.o | grep -E ' T vy_fn_nested$'
