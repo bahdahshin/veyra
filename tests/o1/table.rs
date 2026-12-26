@@ -71,16 +71,7 @@ fn lower(input: &mut &[&str], rules: &mut Rules) -> Vec<Vec<String>> {
 }
 
 fn grammar() -> Rules {
-    let text = include_str!("../../docs/grammar.md")
-        .split_once("## Syntactic grammar")
-        .unwrap()
-        .1
-        .split_once("```text")
-        .unwrap()
-        .1
-        .split_once("```")
-        .unwrap()
-        .0;
+    let text = include_str!("../../grammar/program.ebnf");
     let mut productions = Vec::<String>::new();
     for line in text.lines().map(str::trim).filter(|s| !s.is_empty()) {
         if line.starts_with('|') {
@@ -310,4 +301,23 @@ fn rejects_cycle_through_nullable_prefix() {
         .unwrap()
         .push(vec!["opt".into(), "program".into()]);
     Table::compile(rules);
+}
+
+#[test]
+fn published_grammar_files_match_the_reference() {
+    let doc = include_str!("../../docs/grammar.md").replace("\r\n", "\n");
+    let blocks: Vec<_> = doc
+        .split("```text\n")
+        .skip(1)
+        .take(4)
+        .map(|s| s.split_once("```").unwrap().0)
+        .collect();
+    assert_eq!(
+        include_str!("../../grammar/lexical.ebnf").replace("\r\n", "\n"),
+        blocks[..3].concat()
+    );
+    assert_eq!(
+        include_str!("../../grammar/program.ebnf").replace("\r\n", "\n"),
+        blocks[3]
+    );
 }

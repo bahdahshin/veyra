@@ -1,0 +1,24 @@
+program    ::= definition* EOF
+definition ::= 'fn' id '(' params? ')' '->' (type | 'unit') block
+             | 'proof' id '(' params? ')' block
+params     ::= param (',' param)*
+param      ::= id ':' type
+type       ::= 'bool' | 'u8' | 'u32' | '[' 'u8' ';' decimal ']'
+             | 'fn' '(' types? ')' '->' type
+types      ::= type (',' type)*
+block      ::= '{' binding* expr '}'
+binding    ::= 'let' id '=' expr ';'
+
+expr       ::= andExpr ('||' andExpr)*
+andExpr    ::= equality ('&&' equality)*
+equality   ::= order (('==' | '!=') order)*
+order      ::= sum (('<' | '<=' | '>' | '>=') sum)*
+sum        ::= product (('+' | '-') product)*
+product    ::= prefix (('*' | '/' | '%') prefix)*
+prefix     ::= '!' prefix | postfix
+postfix    ::= primary ('(' args? ')')*
+args       ::= expr (',' expr)*
+primary    ::= integer | 'true' | 'false' | id | 'get'
+             | '(' expr ')' | '[' args ']'
+             | 'if' expr block 'else' block
+             | 'print' '(' string ')'

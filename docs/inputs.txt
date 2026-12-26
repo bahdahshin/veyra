@@ -10,6 +10,8 @@
 100644 examples/greeting.vy
 100644 examples/packet.vy
 100644 examples/saturating.vy
+100644 grammar/lexical.ebnf
+100644 grammar/program.ebnf
 100644 proofs/arithmetic.smt2
 100644 proofs/callers.awk
 100644 proofs/callers.x86_64

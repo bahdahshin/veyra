@@ -16,11 +16,29 @@ processing. Juxtaposition means sequence, `|` choice, parentheses grouping,
 both endpoints. `scalar` is one Unicode scalar value. The input must be valid
 UTF-8. No normalization or case folding occurs.
 
+### Standalone grammar files
+
+Tools can read [lexical EBNF](../grammar/lexical.ebnf) starting at
+`source`, then [token EBNF](../grammar/program.ebnf) starting at
+`program`. Both use the notation above. Each production begins on a
+new line with an ASCII rule name and `::=`. Indented lines beginning
+with `|` continue the rule. Outside quoted literals, `U+HHHH` names a
+scalar by hexadecimal code point and `-` subtracts a set of complete
+matches. The only external symbols are `scalar` and the synthetic `EOF`.
+
+Apply longest match before classifying words. The token grammar consumes
+`integer` (including `decimal`), `decimal`, `id` and `string` as defined by
+the lexical grammar. The reference parser also enforces the
+[side conditions](#parser-side-conditions), including numeric ranges
+and resource limits. Production syntax alone cannot establish types.
+Run `./dev test --offline --test o1` to check both files against this
+reference and run the predictive parser built from the token EBNF.
+
 ```text
 source     ::= (space | comment | token)*
 space      ::= U+0009 | U+000A | U+000C | U+000D | U+0020
 comment    ::= '//' nonLF*
-nonLF      ::= scalar except U+000A
+nonLF      ::= scalar - U+000A
 token      ::= word | integer | quoted | punct
 word       ::= initial (initial | digit)*
 initial    ::= 'A'..'Z' | 'a'..'z' | '_'
@@ -31,7 +49,7 @@ punct      ::= '->' | '==' | '!=' | '<=' | '>=' | '&&' | '||'
              | '(' | ')' | '{' | '}' | '[' | ']' | ',' | ';' | ':'
              | '+' | '-' | '*' | '/' | '%' | '<' | '>' | '=' | '!'
 quoted     ::= '"' (plain | '\' scalar)* '"'
-plain      ::= scalar except '"', '\', U+000A and U+000D
+plain      ::= scalar - (U+0022 | U+005C | U+000A | U+000D)
 ```
 
 At each position `lex` takes the longest match, discards spaces and comments,
@@ -48,7 +66,7 @@ these reserved words, which are terminals in the syntax below.
 ```text
 reserved   ::= 'fn' | 'proof' | 'let' | 'if' | 'else' | 'true' | 'false'
              | 'get' | 'print' | 'bool' | 'u8' | 'u32' | 'unit'
-id         ::= word except reserved
+id         ::= word - reserved
 ```
 
 `_`, `_1`, `main` and `True` are ordinary identifiers. `_` binds a name.
@@ -61,9 +79,14 @@ calls `decode_string` on the whole token.
 
 ```text
 string     ::= '"' (raw | escape)* '"'
-raw        ::= scalar except '"', '\' and U+0000..U+001F
-escape     ::= '\' ('"' | '\' | '/' | 'b' | 'f' | 'n' | 'r' | 't' | 'u' hex4)
-hex4       ::= hex hex hex hex
+raw        ::= scalar - (U+0022 | U+005C | U+0000..U+001F)
+escape     ::= '\' ('"' | '\' | '/' | 'b' | 'f' | 'n' | 'r' | 't' | 'u' code)
+code       ::= nonD hex hex hex | d '0'..'7' hex hex
+             | d high hex hex '\' 'u' d low hex hex
+d          ::= 'd' | 'D'
+nonD       ::= digit | 'a'..'c' | 'A'..'C' | 'e'..'f' | 'E'..'F'
+high       ::= '8' | '9' | 'a' | 'A' | 'b' | 'B'
+low        ::= 'c'..'f' | 'C'..'F'
 hex        ::= digit | 'a'..'f' | 'A'..'F'
 ```
 
