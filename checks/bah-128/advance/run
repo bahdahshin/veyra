@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+export AUDIT="$work" REAL="$(command -v rustc)" TMPDIR="$work/temp"
+mkdir "$TMPDIR"
+export VEYRA_RUSTC="$work/adapter"
+cat > "$VEYRA_RUSTC" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+expected=(--edition=2021 --crate-name=veyra_program -C opt-level=2 -C panic=abort -C overflow-checks=off -C debug-assertions=off)
+test "$#" -eq 13
+for item in "${expected[@]}"; do test "$item" = "$1"; shift; done
+test "$2" = -o
+cmp "$1" "$AUDIT/expected.rs"
+cp "$1" "$AUDIT/input.rs"
+"$REAL" "${expected[@]}" "$@"
+cp "$3" "$AUDIT/linked"
+if test "$INTERRUPT" = yes; then kill -TERM "$$"; fi
+SH
+chmod +x "$VEYRA_RUSTC"
+for n in 42 43; do
+    echo "fn main()->u32{$n} proof bounded(){main()<100}" > "$work/a.vy"
+    "$vy" certify "$work/a.vy" -o "$work/$n.cert"
+    "$vy" replay "$work/a.vy" "$work/$n.cert"
+    "$vy" emit-rust "$work/a.vy" -o "$work/expected.rs"
+    if test "$n" = 42; then
+        INTERRUPT=no "$vy" build "$work/a.vy" -o "$work/app"
+        cmp "$work/linked" "$work/app"
+        cp "$work/app" "$work/saved"
+    else
+        if INTERRUPT=yes "$vy" build "$work/a.vy" -o "$work/app" 2> "$work/err"; then exit 1; fi
+        grep -F 'native code generation failed' "$work/err"
+        cmp "$work/saved" "$work/app"
+    fi
+    cmp "$work/input.rs" "$work/expected.rs"
+    test "$("$work/app")" = 42
+    test "$("$work/linked")" = "$n"
+    test -z "$(find "$TMPDIR" -mindepth 1 -print -quit)"
+    test -z "$(find "$work" -name '.veyra-output-*' -print -quit)"
+done
