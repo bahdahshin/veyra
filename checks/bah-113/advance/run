@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+export BASE="$PWD" DENSE="$work/dense.vy"
+rustc --edition 2021 --test "$here/test.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/test"
+"$work/test"
+"$vy" object "$DENSE" -o "$work/dense.o"
+"$vy" certify "$DENSE" -o "$work/cert"
+"$vy" replay "$DENSE" "$work/cert"
