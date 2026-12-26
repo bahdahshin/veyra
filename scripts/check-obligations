@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Keep going after individual failures, but never turn one into success.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LC_ALL=C
+export CARGO_TARGET_DIR="$PWD/target"
+./dev build --offline --locked
+failed=()
+for dir in checks/bah-*; do
+    echo "Checking $dir"
+    if [[ ! -x $dir/run ]] || ! "$dir/run"; then
+        failed+=("$dir")
+    fi
+done
+if (( ${#failed[@]} )); then
+    printf 'Failed or missing runner: %s\n' "${failed[@]}" >&2
+    exit 1
+fi

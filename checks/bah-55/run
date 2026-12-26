@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Replay fresh certificates and require rejection of trailing evidence.
+set -euo pipefail
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+compiler=target/debug/veyra
+for name in arithmetic buffer freestanding; do
+    source=examples/$name.vy
+    cert=$tmp/$name.vpc
+    "$compiler" certify "$source" -o "$cert"
+    "$compiler" replay "$source" "$cert"
+    printf x >> "$cert"
+    if "$compiler" replay "$source" "$cert" 2>"$tmp/error"; then
+        echo "Accepted extended certificate for $source" >&2
+        exit 1
+    fi
+    grep -Fq 'trailing certificate data' "$tmp/error"
+done

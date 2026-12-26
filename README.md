@@ -62,6 +62,7 @@ select **Actions → Tests → Run workflow**.
 
 | Check | Local equivalent on x86-64 GNU/Linux |
 | --- | --- |
+| `obligations` | `scripts/check-obligations` rebuilds offline and runs each executable `checks/bah-*/run` in a separate process, including certificate replay and negative controls. Requires the pinned Rust tools, Z3 and GNU binutils. |
 | `inputs` | [Review tracked inputs and rebuild pinned snapshots](docs/inputs.md) with `scripts/check-inputs` and `scripts/source-snapshot` |
 | `baseline` | [Replay the frozen compiler and proof inputs](docs/inputs.md#verification-baseline) via `scripts/check-baseline` with Z3 and GNU binutils |
 | `test (pinned)` | `./dev build --offline --locked` and `./dev test --offline --locked --no-fail-fast`, plus [proposal model tests](CONTRIBUTING.md#design-proposals) |
