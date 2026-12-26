@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+(cd "$(dirname "$0")/../.." && "checks/bah-91/advance/run") || exit $?
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 here=checks/bah-91
