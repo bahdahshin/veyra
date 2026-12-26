@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+target/debug/veyra object "$here/dispatch.vy" -o "$work/code.o"
+rustc --edition=2021 -C panic=abort -C relocation-model=static -C link-arg="$work/code.o" "$here/caller.rs" -o "$work/caller"
+"$work/caller"
+if "$work/caller" trap; then exit 1; else test "$?" = 77; fi
