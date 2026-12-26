@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+cd "$(dirname "$0")/../.." || exit 1
+set -euo pipefail
+export LC_ALL=C
+if [[ -x /workspace/.veyra-tools/cargo/bin/cargo ]]; then
+    export RUSTUP_HOME=/workspace/.veyra-tools/rustup
+    export PATH=/workspace/.veyra-tools/cargo/bin:$PATH
+fi
+export RUSTUP_AUTO_INSTALL=0
+unset VEYRA_RUSTC RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export CARGO_TARGET_DIR=$PWD/target
+./dev build --release --offline --locked
+vy=target/release/veyra
+rustc -vV
+"$vy" --version
+[[ $(rustc -vV | sed -n 's/^host: //p') == x86_64-unknown-linux-gnu ]] || exit 2
+src=benchmarks/budgets/dispatch.vy
+obj=$tmp/dispatch.o
+"$vy" check "$src"
+"$vy" object "$src" -o "$obj"
+size "$obj"
+nm -u "$obj" > "$tmp/imports"
+[[ ! -s $tmp/imports ]] || { cat "$tmp/imports" >&2; exit 1; }
+size "$obj" | awk 'NR==2 {ok=($1<=128 && $2==0 && $3==0)} END {exit !ok}'
+# Require identical size, section and entry offset for both specializations.
+readelf -Ws "$obj" | awk '
+$8=="vy_fn_fixed"  {fixed=$7 ":" $2; f=$3}
+$8=="vy_fn_direct" {direct=$7 ":" $2; d=$3}
+END {exit !(f==6 && d==6 && fixed==direct)}'
+# A different implementation needs a new stack and dispatch analysis.
+# Refuse to apply the old bounds even if its byte count happens to match.
+check_text() {
+    local section=.text.vy_fn_$1
+    objcopy --dump-section "$section=$tmp/$1" "$obj" "$tmp/ignored.o"
+    local actual
+    actual=$(od -An -tx1 -v "$tmp/$1" | tr -d ' \n')
+    [[ $actual == "$2" ]] || { echo "Review $section: $actual" >&2; exit 1; }
+}
+check_text direct 8d04ff0404c3
+check_text step 8d047ffec0c3
+check_text twice 534889fb89f7ffd30fb6f84889d85bffe0
+echo 'Static budgets and known-target specialization passed'
