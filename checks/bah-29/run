@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=checks/bah-29
+export LC_ALL=C
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+rustc --edition 2021 -O -C overflow-checks=yes "$d/utf8.rs" -o "$tmp/utf8"
+"$tmp/utf8"
