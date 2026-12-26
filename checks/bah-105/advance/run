@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+rustc --edition 2021 "$here/generate.rs" -o "$work/generate"
+"$work/generate" > "$work/dense.vy" 2> "$work/expected"
+"$vy" certify "$work/dense.vy" -o "$work/cert"
+"$vy" replay "$work/dense.vy" "$work/cert"
+for mode in eval run; do
+    "$vy" "$mode" "$work/dense.vy" > "$work/out"
+    cmp "$work/expected" "$work/out"
+done
