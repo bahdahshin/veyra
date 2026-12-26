@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=checks/bah-24
+export LC_ALL=C
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+CARGO_TARGET_DIR="$tmp" ./dev rustc --locked --offline --release --lib -- --emit=llvm-ir
+mapfile -t files < <(find "$tmp/release" -name '*.ll')
+[[ ${#files[@]} == 1 ]]
+awk '/^define .*6Parser3pop\(/ {inside=1; n++}
+     inside {print}
+     /^}/ {inside=0}
+     END {if (n!=1) exit 1}' "${files[0]}" > "$tmp/pop"
+grep -Fq 'target datalayout = "e-' "${files[0]}"
+grep -Fq 'target triple = "x86_64-unknown-linux-gnu"' "${files[0]}"
+# Require the pinned SSA chain, including the length field offset.
+for line in \
+    '%1 = getelementptr inbounds nuw i8, ptr %self, i64 16' \
+    '%_10 = load i64, ptr %1, align 8,' \
+    '%_12 = icmp ult i64 %_7, %_10' \
+    '%_2 = getelementptr inbounds nuw [40 x i8], ptr %_11, i64 %_7' \
+    '%_17 = icmp ult i64 %_10, 230584300921369396' \
+    'call void @llvm.assume(i1 %_17)'; do
+    grep -Fq "$line" "$tmp/pop" || { echo "Missing IR: $line" >&2; exit 1; }
+done
+[[ $(grep -c '@llvm.assume(' "$tmp/pop") == 1 ]]
+result=$(z3 -T:15 "$d/model.smt2")
+if [[ $result != $'sat\nunsat\nsat' ]]; then
+    echo "Unexpected solver transcript: $result" >&2
+    exit 1
+fi
