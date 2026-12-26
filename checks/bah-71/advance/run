@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+tool=checks/bah-71/preflight
+mkdir "$work/pkg"
+meta="$work/pkg/Cargo.toml"
+echo terms > "$work/outside"
+reject() {
+    if "$tool" "$work/pkg"; then exit 1; else test "$?" = 2; fi
+}
+printf '[package]\nlicense-file = "NOTICE"\n' > "$meta"
+reject
+touch "$work/pkg/NOTICE"
+reject
+ln -sf ../outside "$work/pkg/NOTICE"
+reject
+unlink "$work/pkg/NOTICE"
+echo 'fixture only' > "$work/pkg/NOTICE"
+"$tool" "$work/pkg"
+echo 'license = "fixture"' >> "$meta"
+reject
