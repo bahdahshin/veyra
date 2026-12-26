@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=checks/bah-34
+export LC_ALL=C
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+CARGO_TARGET_DIR="$tmp/build" ./dev build --locked --offline --release --lib
+objdump -drw "$tmp/build/release/libveyra.rlib" > "$tmp/dump"
+rustc --edition 2021 -O "$d/replay.rs" -o "$tmp/replay"
+"$tmp/replay" "$tmp/dump"
+for mutation in 's/73 46 /73 45 /' 's/4c 89 fe /4c 89 ee /' 's/18panic_bounds_check/18other_bounds_check/'; do
+    sed "$mutation" "$tmp/dump" > "$tmp/bad"
+    if "$tmp/replay" "$tmp/bad" 2>/dev/null; then
+        echo "Accepted mutation: $mutation" >&2
+        exit 1
+    fi
+done
