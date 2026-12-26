@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+cat > "$work/a.vy" <<'VY'
+fn pick(b:bool,f:fn(u8)->u8,g:fn(u8)->u8)->fn(u8)->u8{if b{f}else{g}}
+fn apply(b:bool,f:fn(u8)->u8,g:fn(u8)->u8,x:u8)->u8{
+ let h=pick(b,f,g);
+ h(h(x))
+}
+VY
+"$vy" object "$work/a.vy" -o "$work/lib.o"
+rustc --edition 2021 -C link-arg="$work/lib.o" "$here/check.rs" -o "$work/check"
+"$work/check"
