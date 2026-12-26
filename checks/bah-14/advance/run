@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+rustc --edition 2021 "$here/check.rs" -o "$work/gen"
+cd "$work"
+./gen
+"$vy" emit-rust plain.vy -o plain.rs
+"$vy" emit-rust proof.vy -o proof.rs
+cmp plain.rs proof.rs
+rustc --edition 2021 proof.rs -o app
+./app | cmp - expected
+if ./app > /dev/full 2>err; then exit 1; else test "$?" = 1; fi
+grep -Fx 'veyra runtime: output failed' err
