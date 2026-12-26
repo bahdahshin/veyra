@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+printf '[package]\nname="fixture"\n[dependencies]\nlicense="unrelated"\n' > "$work/Cargo.toml"
+if "$here/preflight" "$work"; then exit 1; else test "$?" -eq 2; fi
+printf '[package]\nlicense-file = "terms.txt"\n' > "$work/Cargo.toml"
+"$here/preflight" "$work" | grep -F 'Confirm rights'
