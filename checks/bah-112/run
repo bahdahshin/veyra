@@ -6,3 +6,4 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 rustc --edition 2021 --test "$here/model.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/tests"
 "$work/tests"
+rustdoc --edition 2021 --test "$here/README.md"

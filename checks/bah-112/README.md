@@ -23,7 +23,7 @@ Keep the final expression without an extra return keyword.
 A separate program in either spelling can use a one-line entry point.
 
 ```text
-fn main() -> unit { print("Hello, world!\\n") }
+fn main() -> unit { print("Hello, world!\n") }
 ```
 
 ### Proposed examples
@@ -67,7 +67,7 @@ wait(done)
 
 | Source fragment | Message |
 | --- | --- |
-| `fn f(x: u8) -> u8 { x + 1 }` | 1:25 Expected u8, found u32. Write 1u8. |
+| `fn f(x: u8) -> u8 { x + 1 }` | 1:23 Expected u8, found u32. Write 1u8. |
 | `fn f() -> u32 { 1` | 1:18 Expected closing brace. Add } after the result. |
 | `matmul(a, b)` with shapes [2,3] and [2,4] | 1:11 Right operand begins with 2. Supply a [3,4] matrix for this left operand. |
 
@@ -93,3 +93,31 @@ with fresh equivalent values and retain before and after observations.
 No human sessions have been conducted.
 
 From the repository root, run `./dev build --offline --locked` then `checks/bah-112/run` with the pinned Rust toolchain on PATH.
+
+## Ownership and matching controls
+
+These Rust controls demonstrate intended acceptance and rejection
+outcomes. They do not assert support for borrowing or patterns in Veyra.
+
+```rust
+fn bump(x: u8) -> u8 { x.wrapping_add(1) }
+fn read(input: &[u8], index: usize) -> Result<u8, ()> {
+    input.get(index).copied().ok_or(()).map(bump)
+}
+let value = |i| match read(&[41], i) { Ok(x) => x, Err(()) => 0 };
+assert_eq!(value(0), 42);
+assert_eq!(value(1), 0);
+```
+
+```compile_fail,E0502
+let mut bytes = [41u8];
+let shared = &bytes;
+let exclusive = &mut bytes;
+exclusive[0] = 42;
+assert_eq!(shared[0], 41);
+```
+
+```compile_fail,E0004
+let result: Result<u8, ()> = Ok(4);
+match result { Ok(x) => println!("{x}") }
+```
