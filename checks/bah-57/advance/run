@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+mkdir "$work/tmp"
+export TMPDIR="$work/tmp"
+src="$work/source λ.vy"
+out="$work/result object.o"
+echo 'fn main()->u32{1}' > "$src"
+cp "$src" "$work/expected"
+ln "$src" "$out"
+if "$bin" object "$src" -o "$out" 2>"$work/log"; then exit 1; fi
+grep -q 'must not overwrite source' "$work/log"
+cmp "$work/expected" "$src"
+unlink "$out"
+echo prior > "$out"
+cat > "$work/compiler" <<'SH'
+#!/usr/bin/env bash
+set -eu
+while (( $# )); do
+    if [[ $1 == -o ]]; then
+        echo incomplete > "$2"
+        echo interrupted >&2
+        kill -TERM "$$"
+    fi
+    shift
+done
+exit 2
+SH
+chmod +x "$work/compiler"
+if VEYRA_RUSTC="$work/compiler" "$bin" object "$src" -o "$out" 2>"$work/log"; then exit 1; fi
+grep -q interrupted "$work/log"
+echo prior | cmp - "$out"
+test -z "$(ls -A "$TMPDIR")"
