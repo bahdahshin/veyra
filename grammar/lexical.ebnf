@@ -1,0 +1,28 @@
+source     ::= (space | comment | token)*
+space      ::= U+0009 | U+000A | U+000C | U+000D | U+0020
+comment    ::= '//' nonLF*
+nonLF      ::= scalar - U+000A
+token      ::= word | integer | quoted | punct
+word       ::= initial (initial | digit)*
+initial    ::= 'A'..'Z' | 'a'..'z' | '_'
+digit      ::= '0'..'9'
+decimal    ::= digit+
+integer    ::= decimal ('u8' | 'u32')?
+punct      ::= '->' | '==' | '!=' | '<=' | '>=' | '&&' | '||'
+             | '(' | ')' | '{' | '}' | '[' | ']' | ',' | ';' | ':'
+             | '+' | '-' | '*' | '/' | '%' | '<' | '>' | '=' | '!'
+quoted     ::= '"' (plain | '\' scalar)* '"'
+plain      ::= scalar - (U+0022 | U+005C | U+000A | U+000D)
+reserved   ::= 'fn' | 'proof' | 'let' | 'if' | 'else' | 'true' | 'false'
+             | 'get' | 'print' | 'bool' | 'u8' | 'u32' | 'unit'
+id         ::= word - reserved
+string     ::= '"' (raw | escape)* '"'
+raw        ::= scalar - (U+0022 | U+005C | U+0000..U+001F)
+escape     ::= '\' ('"' | '\' | '/' | 'b' | 'f' | 'n' | 'r' | 't' | 'u' code)
+code       ::= nonD hex hex hex | d '0'..'7' hex hex
+             | d high hex hex '\' 'u' d low hex hex
+d          ::= 'd' | 'D'
+nonD       ::= digit | 'a'..'c' | 'A'..'C' | 'e'..'f' | 'E'..'F'
+high       ::= '8' | '9' | 'a' | 'A' | 'b' | 'B'
+low        ::= 'c'..'f' | 'C'..'F'
+hex        ::= digit | 'a'..'f' | 'A'..'F'
