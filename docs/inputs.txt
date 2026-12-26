@@ -45,6 +45,7 @@
 100644 tests/compiler.rs
 100644 tests/compiler/indexing.rs
 100644 tests/compiler/representation.rs
+100644 tests/conformance.rs
 100644 tests/conformance.tsv
 100644 tests/examples.rs
 100644 tests/frontend.rs
