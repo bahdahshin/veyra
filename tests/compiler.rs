@@ -1053,3 +1053,6 @@ fn proof_json_tracks_each_obligation_and_the_first_failing_assignment() {
         assert!(json.contains(reason));
     }
 }
+
+#[path = "compiler/determinism.rs"]
+mod determinism;

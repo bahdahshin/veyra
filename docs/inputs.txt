@@ -46,6 +46,7 @@
 100644 src/proof_feedback.rs
 100644 tests/api.rs
 100644 tests/compiler.rs
+100644 tests/compiler/determinism.rs
 100644 tests/compiler/indexing.rs
 100644 tests/compiler/representation.rs
 100644 tests/conformance.rs
