@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+printf 'fn main()->u32{9}\n' > "$work/λ.vy"
+"$bin" eval "$work/λ.vy" | grep -Fxq 9
+invalid=$(printf '\377')
+if "$bin" check "$invalid" > "$work/out" 2> "$work/err"; then exit 1; else test "$?" -eq 1; fi
+test ! -s "$work/out"
+grep -Fxq 'argument 2 is not valid Unicode' "$work/err"
+if "$bin" build "$work/λ.vy" -o "$invalid" > "$work/out" 2> "$work/err"; then exit 1; else test "$?" -eq 1; fi
+grep -Fxq 'argument 4 is not valid Unicode' "$work/err"
