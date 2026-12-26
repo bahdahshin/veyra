@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-37
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition 2021 "$here/map.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/map"
+printf '// λ\r\n  fn f(x:u32)->u32{x+1}\r\nproof p(){f(1)==2}\nfn main()->u32{f(2)}' > "$work/sample.vy"
+for mode in hosted object; do
+    flags=()
+    if [[ $mode == object ]]; then flags+=(--object); fi
+    "$work/map" "${flags[@]}" "$work/sample.vy" > "$work/rows"
+    awk 'NR==1 && $1=="vy_fn_f" && $4==2 && $5==6 && $6==7 {end=$3}
+         NR==2 && end && $1=="vy_fn_main" && $2>end && $3>$2 && $4==4 && $5==4 && $6==8 {ok=1}
+         END{exit !(ok && NR==2)}' "$work/rows"
+done
+echo 'proof bad(){false}' >> "$work/sample.vy"
+if "$work/map" "$work/sample.vy" > "$work/rows" 2>"$work/error"; then exit 1; fi
+test ! -s "$work/rows"
+grep -q counterexample "$work/error"
