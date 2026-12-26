@@ -362,6 +362,23 @@ fn rustc() -> std::ffi::OsString {
         .unwrap_or_else(|| "rustc".into())
 }
 #[test]
+fn cli_json_mode_preserves_failure_exit_and_selects_backend() {
+    let tmp = Temp::new();
+    let src = tmp.0.join("two declarations.vy");
+    fs::write(&src, "fn f()->u32{0}\nfn f()->u32{1}").unwrap();
+    let bad = cli(&["check", path(&src), "--json"]);
+    assert_eq!(bad.status.code(), Some(1));
+    let json = String::from_utf8(bad.stdout).unwrap();
+    assert!(json.contains(r#""code":"VY2002""#));
+    assert!(json.contains(r#""first declaration","line":1"#));
+    fs::write(&src, "fn f()->u32{0}").unwrap();
+    ok(&cli(&["check", path(&src), "--json", "--freestanding"]));
+    let hosted = cli(&["check", path(&src), "--json", "--hosted"]);
+    assert_eq!(hosted.status.code(), Some(1));
+    assert!(String::from_utf8(hosted.stdout).unwrap().contains("VY5001"));
+}
+
+#[test]
 fn cli_usage_and_errors() {
     let banner = format!("Veyra {VERSION}\n");
     assert_eq!(cli(&["--version"]).stdout, banner.as_bytes());
