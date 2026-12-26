@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+repairs=${REPAIRS:-$here}
+score=0
+item() {
+    local name=$1
+    if "$vy" check "$here/$name.vy" --json > "$work/log" 2>&1; then exit 1; fi
+    grep -Fq "\"code\":\"$2\"" "$work/log" || exit 1
+    grep -Fq "\"line\":$3,\"column\":$4," "$work/log" || exit 1
+    grep -Fq '"help":"' "$work/log" || exit 1
+    local fix="$repairs/$name.fixed"
+    "$vy" check "$fix" >/dev/null || return 1
+    "$vy" eval "$fix" > "$work/result" || return 1
+    printf '%s\n' "$5" | cmp - "$work/result" || return 1
+    if [[ "$name" == name ]]; then
+        "$vy" certify "$fix" -o "$work/cert" || return 1
+        "$vy" replay "$fix" "$work/cert" || return 1
+    fi
+    score=$((score+1))
+}
+item type VY2001 1 20 1 || echo 'type repair failed'
+item block VY1001 2 1 42 || echo 'block repair failed'
+item name VY2003 1 16 42 || echo 'name repair failed'
+echo "$score/3 repairs"
+test "$score" = 3
