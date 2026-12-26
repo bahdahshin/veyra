@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+scripts/source-snapshot initial | tar -xf - --strip-components=1 -C "$work"
+prefix() {
+    awk '/^pub enum Type /{end=1;exit} /^fn lex\(/{lex++} /^fn decode_string\(/{decode++} {print}
+         END{if(!end || lex!=1 || decode!=1) exit 1}' "$1"
+}
+predicate() {
+    grep -E '^use std::(fs|path)::' "$1"
+    awk '/^fn same_file\(/{n++;p=1} p{print} p && /^}/{p=0;end++}
+         END{if(n!=1 || end!=1) exit 1}' "$1"
+}
+prefix "$work/src/lib.rs" > "$work/base.lex"
+prefix src/lib.rs > "$work/current.lex"
+predicate "$work/src/main.rs" > "$work/base.alias"
+predicate src/main.rs > "$work/current.alias"
+cmp "$work/base.lex" "$work/current.lex"
+cmp "$work/base.alias" "$work/current.alias"
+sed 's/return true/return false/' "$work/current.alias" > "$work/changed"
+if cmp -s "$work/base.alias" "$work/changed"; then exit 1; fi
