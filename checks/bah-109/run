@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-109
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+opts=(--edition 2021 --extern veyra=target/debug/libveyra.rlib "$here/driver.rs")
+rustc "${opts[@]}" --test -o "$work/test"
+"$work/test"
+rustc "${opts[@]}" --emit=obj -o "$work/driver.o"
+if ! ldconfig -p 2>/dev/null | grep 'libcuda.so.1 .*x86-64' >/dev/null; then
+    echo "SKIP CUDA driver unavailable"
+    [[ ${GPU_REQUIRED:-0} != 1 ]]
+    exit
+fi
+rustc "${opts[@]}" -C link-arg=-l:libcuda.so.1 -o "$work/driver"
+"$work/driver"

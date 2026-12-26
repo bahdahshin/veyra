@@ -1,0 +1,9 @@
+# Prototype a checked Veyra add kernel and CUDA tensor fixture
+
+The initial device adapter targets the 64-bit CUDA driver API. Keep vendor choices and PTX within this experiment. The frontend verifies the complete source, then the recognizer admits one pure scalar function performing u32 addition on its two parameters. It rejects other bodies. A fixed PTX template lifts that operation over 131 lanes in three blocks, with bounds guards. A second template provides a 3×2 by 2×5 f32 matrix product with bias and ReLU. Its two multiplies and adds round separately. This is a focused lowering prototype, not general Veyra kernel syntax.
+
+The driver takes one packed contiguous host allocation with four-byte lanes. External producers must serialize little-endian u32 or f32 lanes in row-major order, supplying exactly the argument sizes shown in main. The wrapper appends fresh output, owns the device allocation until completion, copies back to owned host memory, checks the unchanged input prefix and compares the output with the independent CPU fixture. No pointer or pending event escapes. An optimized replacement must honor the same shape, shape-dependent layout, rounding, no-alias and synchronization contracts. Context destruction reclaims allocations after errors.
+
+Run the hardware check with `GPU_REQUIRED=1 checks/bah-109/run` on x86-64 Linux with CUDA device zero and a driver accepting PTX 7.0, sm_70. The ordinary check typechecks the driver and executes recognizer tests without requiring a GPU. Missing driver libraries are reported as skipped by default and fatal when explicitly required. An installed driver without a usable device fails the launch check. No GPU was available in development. Device JIT, execution, performance and external tensor-framework interoperability remain to be demonstrated.
+
+From the repository root, run `./dev build --offline --locked` then `checks/bah-109/run` with the pinned Rust toolchain on PATH.
