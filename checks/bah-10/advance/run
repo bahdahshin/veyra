@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+rustc --edition 2021 "$here/check.rs" -o "$work/gen"
+(cd "$work" && ./gen)
+"$vy" object "$work/a.vy" -o "$work/lib.o"
+rustc --edition 2021 -C link-arg="$work/lib.o" "$work/caller.rs" -o "$work/check"
+"$work/check"
