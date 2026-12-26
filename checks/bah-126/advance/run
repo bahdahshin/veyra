@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+CARGO_PKG_VERSION=0.0.2 rustc --edition 2021 --crate-name veyra --crate-type rlib -O -C overflow-checks=on src/lib.rs -o "$work/libveyra.rlib"
+rustc --edition 2021 --extern veyra="$work/libveyra.rlib" "$here/check.rs" -o "$work/check"
+"$work/check"
