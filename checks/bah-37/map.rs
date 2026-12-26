@@ -1,6 +1,6 @@
 use veyra::{
     backend::{emit, Mode},
-    Program, Type,
+    Program,
 };
 fn map(src: &str, mode: Mode) -> Result<String, String> {
     let p = Program::load(src).map_err(|e| e.to_string())?;
@@ -11,7 +11,7 @@ fn map(src: &str, mode: Mode) -> Result<String, String> {
         .enumerate()
         .filter(|(_, s)| s.starts_with("pub extern \"C\" fn vy_fn_"));
     let mut out = String::new();
-    for d in p.defs.iter().filter(|d| !d.proof && d.result != Type::Unit) {
+    for d in p.defs.iter().filter(|d| !d.proof) {
         let (i, first) = spans.next().ok_or("generated function missing")?;
         let symbol = format!("vy_fn_{}", d.name);
         if !first.starts_with(&format!("pub extern \"C\" fn {symbol}(")) {

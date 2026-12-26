@@ -18,3 +18,4 @@ echo 'proof bad(){false}' >> "$work/sample.vy"
 if "$work/map" "$work/sample.vy" > "$work/rows" 2>"$work/error"; then exit 1; fi
 test ! -s "$work/rows"
 grep -q counterexample "$work/error"
+"$work/map" examples/greeting.vy | grep "^vy_fn_main"
