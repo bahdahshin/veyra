@@ -48,6 +48,7 @@
 100644 tests/conformance.tsv
 100644 tests/examples.rs
 100644 tests/frontend.rs
+100644 tests/hosted.rs
 100644 tests/integrity.rs
 100644 tests/o1.rs
 100644 tests/o1/grammar.rs
