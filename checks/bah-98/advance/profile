@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# profile linux|none CPU baseline|integer --cfg|OUTPUT_DIRECTORY
+set -euo pipefail
+test $# = 4
+case "$1:$2:$3" in
+    linux:x86-64:baseline|linux:x86-64-v2:baseline)
+        triple=x86_64-unknown-linux-gnu
+        features=-avx,-avx2,-fma ;;
+    none:x86-64:integer)
+        triple=x86_64-unknown-none
+        # Keep the target's built-in soft-float ABI.
+        features=-avx,-avx2,-fma,-sse,-sse2 ;;
+    *) echo 'unsupported feature combination' >&2; exit 2 ;;
+esac
+flags=(--target "$triple" -C target-cpu="$2" -C target-feature="$features"
+       -C relocation-model=static -C panic=abort -C no-redzone=yes -C opt-level=2)
+cfg=$(rustc "${flags[@]}" --print cfg)
+if grep -Eq '^target_feature="(avx.*|fma)"' <<< "$cfg"; then exit 1; fi
+if [[ $1 = none ]]; then
+    grep -Fxq 'target_os="none"' <<< "$cfg"
+    if grep -Eq '^target_feature="sse' <<< "$cfg"; then exit 1; fi
+else
+    grep -Fxq 'target_feature="sse2"' <<< "$cfg"
+    if [[ $2 = x86-64-v2 ]]; then grep -Fxq 'target_feature="sse4.2"' <<< "$cfg"; fi
+fi
+if [[ $4 = --cfg ]]; then echo "$cfg"; exit 0; fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+target/debug/veyra emit-rust examples/freestanding.vy --freestanding -o "$work/program.rs"
+rustc --edition 2021 "${flags[@]}" --crate-type lib --emit=obj "$work/program.rs" -o "$work/program.o"
+objdump -dr "$work/program.o" > "$work/code"
+if grep -Eq '%[xyz]mm[0-9]|%st\(' "$work/code"; then exit 1; fi
+nm -u "$work/program.o" > "$work/imports"
+awk 'NF && ($1!="U" || $2!="veyra_trap") {exit 1}' "$work/imports"
+printf '%s\n' "${flags[@]}" "$cfg" > "$work/profile"
+mkdir -- "$4"
+cp "$work/"* "$4/"
