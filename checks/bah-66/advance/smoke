@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+test "$#" = 1
+dir=$(realpath -- "$1")
+root=$PWD
+test -x "$dir/veyra"
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+clean=(env -i HOME="$tmp" LC_ALL=C "$dir/veyra")
+test "$("${clean[@]}" --version)" = "Veyra $version"
+"${clean[@]}" replay "$root/examples/buffer.vy" "$dir/buffer.vpc" > actual
+cmp actual "$dir/replay.log"
+test "$("${clean[@]}" eval "$root/examples/buffer.vy")" = 31

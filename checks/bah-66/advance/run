@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+mkdir "$work/staged compiler"
+stage="$work/staged compiler"
+cp "$bin" "$stage/veyra"
+"$bin" certify examples/buffer.vy -o "$stage/buffer.vpc"
+"$bin" replay examples/buffer.vy "$stage/buffer.vpc" > "$stage/replay.log"
+"$here/smoke" "$stage"
+echo stale >> "$stage/replay.log"
+if "$here/smoke" "$stage"; then exit 1; fi
+chmod -x "$stage/veyra"
+if "$here/smoke" "$stage"; then exit 1; fi
