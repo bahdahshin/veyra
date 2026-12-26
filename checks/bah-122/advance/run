@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+wrapper="$PWD/checks/bah-59/bounded-check"
+reject() {
+    if "$wrapper" < "$1" > "$work/result" 2> "$work/error"; then exit 1; fi
+    test ! -s "$work/result"
+    grep -q 'No successful verification result' "$work/error"
+}
+awk 'BEGIN{printf "fn f()->u32{";for(i=0;i<257;i++)printf "(";printf "0";for(i=0;i<257;i++)printf ")";print "}"}' > "$work/depth"
+reject "$work/depth"
+grep -q 'source nesting limit' "$work/error"
+echo 'proof p(a:u8,b:u8,c:bool){true}' > "$work/cases"
+reject "$work/cases"
+grep -q '65536' "$work/error"
+mkdir -p "$work/target/debug"
+rustc --edition 2021 "$here/child.rs" -o "$work/target/debug/veyra"
+cd "$work"
+for mode in output memory time; do
+    echo "$mode" > input
+    reject input
+    grep -q "started $mode" "$work/error"
+done
