@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+checks/bah-112/run
+rustc --edition 2021 --test "$here/test.rs" -o "$work/control"
+"$work/control"
+rustc --edition 2021 "$here/test.rs" -o "$work/audit"
+if [[ -n ${OBSERVATIONS:-} ]]; then "$work/audit" "$OBSERVATIONS"; fi
