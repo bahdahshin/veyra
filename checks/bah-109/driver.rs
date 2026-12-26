@@ -85,7 +85,7 @@ mod cuda {
         host.resize(input.len() + output, 0x7fc00000);
         let bytes = host.len() * 4;
         let ptx = CString::new(include_str!("device.ptx")).unwrap();
-        let symbol = CString::new(name).unwrap();
+        let symbol = CString::new(format!("vy_{name}")).unwrap();
         // SAFETY: Driver ABI on 64-bit Linux. All out-pointers are live through
         // their calls. Fixed shapes above bound the PTX offsets and launch.
         // A private context owns the module and device allocation until drop.
