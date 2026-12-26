@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+base=checks/bah-27
+for opt in 2 3 s; do
+    rustc --edition 2021 -C opt-level="$opt" -C debuginfo=2 --emit llvm-ir "$base/probe.rs" -o "$work/layout"
+    awk -f "$base/layout.awk" "$work/layout"
+    for edit in 's/offset: 128/offset: 120/' 's/align: 8,/align: 16,/'; do
+        sed "/DW_TAG_member, name: \"alloc\"/$edit" "$work/layout" > "$work/changed"
+        if awk -f "$base/layout.awk" "$work/changed"; then exit 1; fi
+    done
+    rustc -C opt-level="$opt" "$d/probe.rs" -o "$work/probe"
+    "$work/probe"
+done
