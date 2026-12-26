@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-51
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition 2021 "$here/edit.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/edit"
+printf 'fn main() -> unit { // }\nprint("{{//")\n}\n' > "$work/quotes.vy"
+for f in examples/*.vy "$work/quotes.vy"; do
+    "$work/edit" format "$f" > "$work/first"
+    "$work/edit" format "$work/first" > "$work/second"
+    cmp "$work/first" "$work/second"
+    target/debug/veyra check "$work/first" > /dev/null
+done
+grep -F '    print("{{//")' "$work/first"
+"$work/edit" tags examples/buffer.vy > "$work/tags"
+grep '^increment.*signature:(x: u8) -> u8' "$work/tags"
+if command -v vim >/dev/null; then
+    vim -Nu NONE -n -es examples/buffer.vy -c "source $here/veyra.vim" -c 'if synIDattr(synID(2,1,1),"name") != "veyraDecl" | cquit | endif' -c qa
+fi
