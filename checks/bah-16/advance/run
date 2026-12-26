@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+cat > "$work/a.vy" <<'VY'
+fn choose(x:u32,y:u32)->u32{if x<y{x}else{y}}
+fn top(x:u32,y:u32)->u32{if x<y{y}else{x}}
+fn diff(x:u32,y:u32)->u32{if x<y{y-x}else{x-y}}
+VY
+"$vy" object "$work/a.vy" -o "$work/a.o"
+body(){
+    local name="vy_fn_$1"
+    objdump -t "$work/a.o" | awk -v n="$name" '$NF==n && $1~/^0+$/ && $4==".text." n {found++} END{exit found!=1}'
+    objcopy -O binary --only-section=".text.$name" "$work/a.o" "$work/raw"
+    test "$(od -An -tx1 -v "$work/raw" | tr -d ' \n')" = "$2"
+}
+objdump -r "$work/a.o" > "$work/relocs"
+if grep -Fq 'RELOCATION RECORDS FOR [.text.' "$work/relocs"; then exit 1; fi
+body choose 89f039f70f42c7c3
+body top 89f039f70f47c7c3
+body diff 89f829f029fe0f43c6c3
+z3 "$here/transfer.smt2" > "$work/answers"
+printf 'unsat\nsat\n' | cmp - "$work/answers"
