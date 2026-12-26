@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+rustc --edition=2021 "$here/recover.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/recover"
+printf '// λ\r\nfn a()->u32{1+}\r\nfn b()->u32{1}\r\n  proof c(){true && }\n' > "$work/input"
+if "$work/recover" "$work/input" 2> "$work/errors"; then exit 1; else test "$?" = 1; fi
+cut -d: -f1-2 "$work/errors" > "$work/sites"
+printf '2:15\n4:21\n' | diff - "$work/sites"
+printf 'fn f(\n x:u32\n)->u32{\nx\n}\n' > "$work/good"
+"$work/recover" "$work/good"
