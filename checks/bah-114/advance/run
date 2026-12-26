@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+rustc --edition 2021 "$here/load.rs" -o "$work/load"
+"$vy" certify "$here/train.vy" -o "$work/train"
+"$vy" replay "$here/train.vy" "$work/train"
+"$vy" run "$here/train.vy" > "$work/weight"
+"$work/load" "$work/weight" > "$work/reloaded.vy"
+"$vy" certify "$work/reloaded.vy" -o "$work/after"
+"$vy" replay "$work/reloaded.vy" "$work/after"
