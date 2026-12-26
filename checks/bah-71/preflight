@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -eu
+root=${1:-.}
+awk '
+  /^\[/ { package_section = $0 ~ /^\[package\][[:space:]]*$/ }
+  package_section && /^[[:space:]]*license(-file)?[[:space:]]*=[[:space:]]*"[^"]+"/ { print; found=1 }
+  END { if (!found) { print "No recognized package license declaration. Request owner review."; exit 2 } }
+' "$root/Cargo.toml"
+echo 'Declaration found. Confirm rights, text and notices with the owner before distribution.'
