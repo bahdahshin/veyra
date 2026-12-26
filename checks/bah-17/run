@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition=2021 --test "$here/check.rs" --extern veyra=target/debug/libveyra.rlib -L dependency=target/debug/deps -o "$work/test"
+"$work/test"
