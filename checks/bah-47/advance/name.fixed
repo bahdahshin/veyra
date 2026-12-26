@@ -1,0 +1,3 @@
+fn double(x: u32) -> u32 { x + x }
+proof sample() { double(21) == 42 }
+fn main() -> u32 { double(21) }
