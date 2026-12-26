@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+./dev build --release --locked --offline --lib
+objdump -drw "${CARGO_TARGET_DIR:-target}/release/libveyra.rlib" > "$work/dump"
+archive="${CARGO_TARGET_DIR:-target}/release/libveyra.rlib"
+nm -A --defined-only "$archive" > "$work/nm"
+mapfile -t owners < <(awk -F: '/6Parser3pop$/{print $(NF-1)}' "$work/nm")
+test "${#owners[@]}" = 1
+ar p "$archive" "${owners[0]}" > "$work/compiler.o"
+
+for frame in 2ty 4expr 6expect 3pop; do
+    mapfile -t name < <(nm "$work/compiler.o" | awk -v suffix="6Parser$frame" '$3 ~ suffix "$" {print $3}')
+    test "${#name[@]}" = 1
+    objcopy --dump-section ".text.${name[0]}=$work/$frame" "$work/compiler.o" "$work/discard"
+done
+rustc --edition 2021 checks/bah-34/replay.rs -o "$work/edges"
+"$work/edges" "$work/dump"
+rustc --edition 2021 "$d/check.rs" -o "$work/check"
+"$work/check" "$work"
+cp "$work/2ty" "$work/original"
+printf '\356' | dd of="$work/2ty" bs=1 seek=$((0x1b9)) conv=notrunc status=none
+if "$work/check" "$work" 2>/dev/null; then exit 1; fi
+mv "$work/original" "$work/2ty"
+truncate -s $((0x1c4)) "$work/6expect"
+if "$work/check" "$work" 2>/dev/null; then exit 1; fi
