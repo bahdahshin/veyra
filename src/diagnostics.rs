@@ -96,18 +96,14 @@ fn render(phase: Phase, e: &Diagnostic, defs: &[Definition]) -> String {
 }
 
 fn inspect(source: &str, mode: Option<Mode>) -> Result<(), String> {
-    // Diagnose the first failing phase only on error. Success always
-    // requires normal exhaustive verification of the exact input.
-    let program = Program::load(source).map_err(|e| match veyra::parse(source) {
-        Err(_) => render(Phase::Syntax, &e, &[]),
-        Ok(mut defs) => {
-            let phase = if veyra::typecheck(&mut defs).is_err() {
-                Phase::Type
-            } else {
-                Phase::Proof
-            };
-            render(phase, &e, &defs)
-        }
+    use veyra::FrontendPhase;
+    let program = Program::load_with_diagnostics(source, |phase, error, defs| {
+        let category = match phase {
+            FrontendPhase::Parse => Phase::Syntax,
+            FrontendPhase::Type => Phase::Type,
+            FrontendPhase::Proof => Phase::Proof,
+        };
+        render(category, &error, defs)
     })?;
     if let Some(mode) = mode {
         backend::emit(&program, mode).map_err(|e| render(Phase::Backend, &e, &program.defs))?;

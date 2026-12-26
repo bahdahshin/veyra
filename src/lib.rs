@@ -1041,11 +1041,34 @@ pub struct ProgramView {
     pub defs: Vec<Definition>,
     pub reports: Vec<String>,
 }
+/// The last frontend transition attempted before reporting an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrontendPhase {
+    Parse,
+    Type,
+    Proof,
+}
+
 impl Program {
     pub fn load(source: &str) -> Result<Self> {
-        let mut defs = parse(source)?;
-        typecheck(&mut defs)?;
-        let reports = verify_typed(&defs, MAX_STEPS)?;
+        Self::load_with_diagnostics(source, |_, e, _| e)
+    }
+
+    /// Render against the original tree before dropping it on failure.
+    /// Parse failures have no tree. Type failures can have partial annotations.
+    pub fn load_with_diagnostics<E>(
+        source: &str,
+        render: impl FnOnce(FrontendPhase, Diagnostic, &[Definition]) -> E,
+    ) -> std::result::Result<Self, E> {
+        let mut defs = match parse(source) {
+            Ok(defs) => defs,
+            Err(e) => return Err(render(FrontendPhase::Parse, e, &[])),
+        };
+        if let Err(e) = typecheck(&mut defs) {
+            return Err(render(FrontendPhase::Type, e, &defs));
+        }
+        let reports = verify_typed(&defs, MAX_STEPS)
+            .map_err(|e| render(FrontendPhase::Proof, e, &defs))?;
         Ok(Self(ProgramView { defs, reports }))
     }
     pub fn entry(&self) -> Result<&Definition> {
