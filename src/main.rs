@@ -25,7 +25,13 @@ impl Temporary {
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
-            match fs::create_dir(&p) {
+            let mut directory = fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                directory.mode(0o700);
+            }
+            match directory.create(&p) {
                 Ok(()) => return Ok(Self(p)),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
@@ -113,8 +119,8 @@ fn publish(
         .open(stage)?;
     let result = (|| {
         f.write_all(&fs::read(built)?)?;
+        f.set_permissions(fs::metadata(built)?.permissions())?;
         drop(f);
-        fs::set_permissions(stage, fs::metadata(built)?.permissions())?;
         // Windows can briefly keep a just-exited executable locked.
         // Retry only access denied and sharing violations, never unlinking output.
         if cfg!(windows) {
