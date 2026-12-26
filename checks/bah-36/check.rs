@@ -4,7 +4,7 @@ use stages::{Binding, Parsed};
 use veyra::backend::{emit, Mode};
 
 #[test]
-fn links_survive_annotation_and_reload() {
+fn links_survive_annotation_and_verification() {
     let source = "fn id(x:u8)->u8{x}
 fn get_byte(b:[u8;1])->u8{let f=id; f(get(b,0))}
 proof p(a:u8){get_byte([a])==a}";

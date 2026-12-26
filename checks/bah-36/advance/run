@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+opts=(--edition 2021 --extern veyra=target/debug/libveyra.rlib)
+rustc "${opts[@]}" --test checks/bah-36/check.rs -o "$work/check"
+"$work/check"
+cat > "$work/bypass.rs" <<'RS'
+fn main() {
+    let unit = veyra::ParsedUnit::new("proof p(){false}").unwrap().annotate().unwrap();
+    unit.0.clear();
+}
+RS
+if rustc "${opts[@]}" "$work/bypass.rs" -o "$work/bypass" 2> "$work/error"; then exit 1; fi
+grep -Fq E0616 "$work/error"

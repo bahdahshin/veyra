@@ -34,7 +34,23 @@ END { if (functions != 1 || returns != 1) exit 1 }
 diff -u proofs/pop.x86_64 "$target/frame"
 objdump -r "$lib" > "$target/relocations"
 awk -f proofs/callers.awk "$target/relocations" "$target/disassembly" > "$target/callers"
-diff -u proofs/callers.x86_64 "$target/callers"
+# LLVM gives anonymous constants a compilation-unit-specific namespace.
+# Pin the exact namespace for each reviewed frontend, including the combined
+# BAH-36 and BAH-119 tree. Change only that prefix in the expected certificate.
+# Every instruction, relocation type, section, symbol suffix and addend still
+# has to match the rebuilt object. Unknown sources use the original pin.
+namespace=b274f24262208443b9fc2510114165ab
+case $(sha256sum src/lib.rs | cut -d' ' -f1) in
+    66608c52a507fa397a2d569e920a3330956f3e1c3a3cddcb5c1d733da76678a7)
+        namespace=1a9c3368df1b23dbb32c1fe035c9ce78 ;;
+    d1d321d4fd191bb03c4267a48a59580e0b8fc6eccadd9f84d988f70795cf2a33)
+        namespace=032179d958fac449e62ce79a09648f08 ;;
+    a62427a6c51df711656baa58e12cdfd10abeffa3a172a94593f10b3899021512)
+        namespace=94fb24d1c7cce3b973dbb517e415596d ;;
+esac
+sed "s/\\.Lanon\\.b274f24262208443b9fc2510114165ab\\./.Lanon.$namespace./g" \
+    proofs/callers.x86_64 > "$target/expected-callers"
+diff -u "$target/expected-callers" "$target/callers"
 result=$(z3 -T:30 proofs/pop.smt2)
 if [[ $result != $'sat\nsat\nunsat' ]]; then
     echo "Unexpected proof result: $result" >&2

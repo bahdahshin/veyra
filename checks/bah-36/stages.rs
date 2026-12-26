@@ -1,7 +1,6 @@
-//! A phase validator over the public compiler API. No emission authority
-//! is constructed here. Only Program::load can provide a verified Program.
+//! Validate lexical links across consuming compiler transitions.
 use std::collections::{BTreeMap, BTreeSet};
-use veyra::{parse, typecheck, Definition, Expr, Kind, Program, Type};
+use veyra::{Definition, Expr, Kind, ParsedUnit, Program, Type, TypedUnit};
 
 type Result<T> = std::result::Result<T, String>;
 type Site = (usize, usize);
@@ -15,48 +14,39 @@ pub enum Binding {
     Get,
 }
 
-pub struct Parsed<'a> {
-    source: &'a str,
-    defs: Vec<Definition>,
-}
-pub struct Resolved<'a> {
-    parsed: Parsed<'a>,
-    links: Links,
-}
-pub struct Typed<'a>(Resolved<'a>);
+pub struct Parsed(ParsedUnit);
+pub struct Resolved(ParsedUnit, Links);
+pub struct Typed(TypedUnit, Links);
 
-impl<'a> Parsed<'a> {
-    pub fn new(source: &'a str) -> Result<Self> {
-        let defs = parse(source).map_err(|e| e.to_string())?;
-        Ok(Self { source, defs })
+impl Parsed {
+    pub fn new(source: &str) -> Result<Self> {
+        ParsedUnit::new(source).map(Self).map_err(|e| e.to_string())
     }
 
-    pub fn resolve(self) -> Result<Resolved<'a>> {
-        let links = inspect(&self.defs, false)?;
-        Ok(Resolved {
-            parsed: self,
-            links,
-        })
+    pub fn resolve(self) -> Result<Resolved> {
+        let links = inspect(self.0.definitions(), false)?;
+        Ok(Resolved(self.0, links))
     }
 }
 
-impl<'a> Resolved<'a> {
+impl Resolved {
     pub fn links(&self) -> &Links {
-        &self.links
+        &self.1
     }
-    pub fn annotate(mut self) -> Result<Typed<'a>> {
-        typecheck(&mut self.parsed.defs).map_err(|e| e.to_string())?;
-        if inspect(&self.parsed.defs, true)? != self.links {
+
+    pub fn annotate(self) -> Result<Typed> {
+        let unit = self.0.annotate().map_err(|e| e.to_string())?;
+        if inspect(unit.definitions(), true)? != self.1 {
             return Err("typechecking changed name resolution".into());
         }
-        Ok(Typed(self))
+        Ok(Typed(unit, self.1))
     }
 }
 
-impl Typed<'_> {
+impl Typed {
     pub fn verify(self) -> Result<Program> {
-        let program = Program::load(self.0.parsed.source).map_err(|e| e.to_string())?;
-        if inspect(&program.defs, true)? != self.0.links {
+        let program = self.0.verify().map_err(|e| e.to_string())?;
+        if inspect(&program.defs, true)? != self.1 {
             return Err("verification changed name resolution".into());
         }
         if program.reports.len() != program.defs.iter().filter(|d| d.proof).count() {
