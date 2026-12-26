@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+(cd "$(dirname "$0")/../.." && "checks/bah-8/advance/run") || exit $?
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 if [[ -x /workspace/.veyra-tools/cargo/bin/rustc ]]; then
