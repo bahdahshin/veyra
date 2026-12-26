@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+cd "$work"
+printf 'fn main()->u32{1}\n' > source
+cp source snapshot
+ln source hard
+ln -s source soft
+mkdir dir
+cat > tool <<'SH'
+#!/bin/sh
+touch invoked
+exit 99
+SH
+chmod +x tool
+export VEYRA_RUSTC="$work/tool"
+for mode in build object emit-rust; do
+  for flag in -o --output; do
+    for alias in source ./source dir/../source hard soft; do
+      if "$vy" "$mode" source "$flag" "$alias" >out 2>err; then exit 1; else test "$?" = 1; fi
+      grep -Fq 'output must not overwrite source' err
+      test ! -s out && test ! -e invoked || exit 1
+      cmp source snapshot
+      test "$alias" -ef source
+      test -L soft
+    done
+  done
+done
+cp snapshot distinct
+"$vy" emit-rust source -o distinct
+grep -q 'vy_fn_main' distinct
+cmp source snapshot
