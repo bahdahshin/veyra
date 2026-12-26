@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+src="$here/trap.vy"
+"$vy" certify "$src" -o "$work/cert"
+"$vy" replay "$src" "$work/cert"
+sed '2s/.*//' "$src" > "$work/plain.vy"
+"$vy" emit-rust "$src" -o "$work/a.rs"
+"$vy" emit-rust "$work/plain.vy" -o "$work/b.rs"
+cmp "$work/a.rs" "$work/b.rs"
+"$vy" build "$src" -o "$work/trap"
+if "$work/trap" > "$work/out" 2>"$work/log"; then exit 1; fi
+grep -i 'division by zero' "$work/log"
+test ! -s "$work/out"
+sed 's/x == 0u8 || //' "$src" > "$work/bad.vy"
+for op in emit-rust build object certify; do
+    if "$vy" "$op" "$work/bad.vy" -o "$work/$op" 2>"$work/log"; then exit 1; fi
+    grep -q 'x=0' "$work/log"
+    test ! -e "$work/$op"
+done
