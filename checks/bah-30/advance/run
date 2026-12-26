@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp -R src "$work/src"
+cat "$d/probe.rs" >> "$work/src/lib.rs"
+export CARGO_PKG_VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+rustc --edition 2021 -O "$work/src/lib.rs" -o "$work/probe"
+"$work/probe"
+if rustc --edition 2021 --cfg invalid "$work/src/lib.rs" -o "$work/bad" 2>"$work/err"; then exit 1; fi
+grep -F 'error[E0502]' "$work/err"
