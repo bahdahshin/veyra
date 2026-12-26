@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+grep -o 'self\.expect("[^"]*")' src/lib.rs > "$work/calls"
+test "$(wc -l < "$work/calls")" = "$(grep -o 'self\.expect(' src/lib.rs | wc -l)"
+mapfile -t words < <(cut -d'"' -f2 "$work/calls" | sort -u)
+rustc --edition 2021 -O "$d/probe.rs" -o "$work/probe"
+nm -D "$work/probe" | grep ' U bcmp'
+"$work/probe" "${words[@]}"
