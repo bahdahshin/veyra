@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+target/debug/veyra object examples/freestanding.vy -o "$work/core.o"
+rustc --edition=2021 --crate-type=lib --emit=obj -C panic=abort -C relocation-model=static -C no-redzone=yes checks/bah-100/boot.rs -o "$work/boot.o"
+ld -nostdlib -static -T checks/bah-100/layout.ld "$work/boot.o" "$work/core.o" -o "$work/kernel"
+rustc --edition 2021 -O "$d/probe.rs" -o "$work/probe"
+"$work/probe" "$work/kernel"
