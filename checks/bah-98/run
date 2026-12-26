@@ -4,7 +4,6 @@ cd "$(dirname "$0")/../.."
 here=checks/bah-98
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-chmod +x "$here/object"
 host=x86_64-unknown-linux-gnu
 for cpu in x86-64 x86-64-v2; do
     "$here/object" examples/freestanding.vy "$host" "$cpu" "$work/$cpu"
