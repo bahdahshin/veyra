@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+rustc -vV
+for width in 1 8 32 128 256; do
+    echo "fn copy(b:[u8;$width])->[u8;$width]{b}" > "$tmp/copy.vy"
+    target/debug/veyra object "$tmp/copy.vy" -o "$tmp/copy.o"
+    size=$(nm --radix=d -S "$tmp/copy.o" | awk '$4=="vy_fn_copy"{print $2+0}')
+    test "$size" -gt 0
+    objdump -d --disassemble=vy_fn_copy "$tmp/copy.o" > "$tmp/code"
+    grep -Fq '<vy_fn_copy>:' "$tmp/code"
+    echo "width=$width bytes=$size pushes=$(grep -cw push "$tmp/code" || true) reservations=$(grep -Ec 'sub.*,%rsp' "$tmp/code" || true)"
+    cat "$tmp/code"
+done
