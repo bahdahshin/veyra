@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition 2021 -O "$d/probe.rs" -o "$work/probe"
+"$work/probe"
