@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+for kind in syntax type proof; do
+    case $kind in
+        syntax) line='fn bad(' ;;
+        type) line='fn f()->u32{1}' ;;
+        proof) line='proof p(){f()==0}' ;;
+    esac
+    printf 'fn f()->u32{42}\n%s\n' "$line" > "$work/test.vy"
+    if "$bin" check "$work/test.vy" --json > "$work/error"; then exit 1; fi
+    grep -F "\"category\":\"$kind\"" "$work/error"
+    if [[ $kind == type ]]; then
+        grep -Fq 'first declaration' "$work/error"
+        grep -Fq '"line":2' "$work/error"
+    fi
+done
