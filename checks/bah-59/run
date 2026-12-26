@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+"$here/bounded-check" < examples/buffer.vy > "$work/report"
+grep -Fq 'verified increment_wraps' "$work/report"
+printf 'proof p(){false}\n' > "$work/false"
+if "$here/bounded-check" < "$work/false" >"$work/report" 2>"$work/error"; then exit 1; fi
+test ! -s "$work/report"
+grep -Fq counterexample "$work/error"
+printf '//%262142s' '' > "$work/input"
+"$here/bounded-check" < "$work/input" > "$work/report"
+printf x >> "$work/input"
+if "$here/bounded-check" < "$work/input" >"$work/report" 2>"$work/error"; then exit 1; fi
+test ! -s "$work/report"
+grep -Fq '256 KiB' "$work/error"
