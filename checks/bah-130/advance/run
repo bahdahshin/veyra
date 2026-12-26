@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+./dev build --release --locked --offline --lib
+objdump -drw "${CARGO_TARGET_DIR:-target}/release/libveyra.rlib" > "$work/dump"
+archive="${CARGO_TARGET_DIR:-target}/release/libveyra.rlib"
+nm -A --defined-only "$archive" > "$work/nm"
+mapfile -t owners < <(awk -F: '/6Parser3pop$/{print $(NF-1)}' "$work/nm")
+test "${#owners[@]}" = 1
+ar p "$archive" "${owners[0]}" > "$work/compiler.o"
+
+rustc --edition 2021 checks/bah-34/replay.rs -o "$work/replay"
+"$work/replay" "$work/dump"
+{
+    echo 'veyra-cursors v1 historical=unresolved'
+    echo 'cargo build --release --locked --offline --lib'
+    rustc -vV
+    sha256sum Cargo.toml Cargo.lock rust-toolchain.toml src/*.rs src/evidence/*.rs
+    (cd "$work"; sha256sum compiler.o)
+    echo 'entry: live exclusive parser, initialized vector, valid index, disjoint output, SysV AMD64'
+    echo 'callers: ty+1ba expr+efa expect(inlined) unwind: expect+1a7'
+    awk -f "$d/check.awk" "$d/claims" "$work/dump"
+} > "$work/current"
+if [[ $# == 1 ]]; then cmp "$1" "$work/current"; else test $# = 0; fi
+for mutation in '/^719 /d' 's/48ffc3/48ffc2/'; do
+    sed "$mutation" "$d/claims" > "$work/changed"
+    if awk -f "$d/check.awk" "$work/changed" "$work/dump" >/dev/null; then exit 1; fi
+done
+cat "$work/current"
