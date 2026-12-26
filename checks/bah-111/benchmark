@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc -vV
+grep -m1 'model name' /proc/cpuinfo
+rustc --edition 2021 -O checks/bah-111/bench.rs -o "$work/bench"
+"$work/bench" --measure

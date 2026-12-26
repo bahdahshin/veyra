@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-111
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+z3 -T:12 "$here/tensor.smt2" > "$work/proofs"
+diff -u <(printf '%s\n' sat sat unsat sat sat unsat unsat) "$work/proofs"
+rustc --edition 2021 -O "$here/bench.rs" -o "$work/check"
+"$work/check"
+if [[ ${GPU_REQUIRED:-0} == 1 ]]; then
+    checks/bah-109/run
+else
+    echo "SKIP GPU suite, set GPU_REQUIRED=1 on a CUDA runner with BAH-109"
+fi
