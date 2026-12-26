@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+"$vy" certify "$here/example.vy" -o "$work/evidence"
+"$vy" replay "$here/example.vy" "$work/evidence"
+test "$("$vy" eval "$here/example.vy")" = 42
+test "$("$vy" run "$here/example.vy")" = 42
+"$vy" object "$here/example.vy" -o "$work/library.o"
+sed 's/x - quotient/x + quotient/' "$here/example.vy" > "$work/bad.vy"
+if "$vy" certify "$work/bad.vy" -o "$work/bad.vpc" 2>"$work/log"; then exit 1; fi
+grep -q counterexample "$work/log"
+test ! -e "$work/bad.vpc"
