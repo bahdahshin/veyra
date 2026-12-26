@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=$PWD/target/debug/veyra
+mkdir "$work/tmp"
+export TMPDIR="$work/tmp" REAL_RUSTC="$(command -v rustc)" LOG="$work/observed"
+cat > "$work/record" <<'REC'
+#!/usr/bin/env bash
+set -eu
+for arg; do
+    case $arg in
+        */program.rs) stat -c %a "$(dirname "$arg")" > "$LOG" ;;
+    esac
+done
+exec "$REAL_RUSTC" "$@"
+REC
+chmod +x "$work/record"
+(umask 000; VEYRA_RUSTC="$work/record" "$bin" build examples/buffer.vy -o "$work/app")
+grep -Fxq 700 "$LOG"
+test "$("$work/app")" = 31
+test -z "$(ls -A "$TMPDIR")"
+if VEYRA_RUSTC="$work/missing" "$bin" build examples/buffer.vy -o "$work/app" 2>"$work/error"; then exit 1; fi
+grep -Fq 'required Rust compiler unavailable' "$work/error"
+test "$("$work/app")" = 31
+test -z "$(ls -A "$TMPDIR")"
