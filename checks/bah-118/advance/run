@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+target/debug/veyra emit-rust examples/freestanding.vy --freestanding -o "$work/program.rs"
+for target in x86_64-unknown-linux-gnu x86_64-unknown-none; do
+    if [[ $target == x86_64-unknown-none && ! -d $(rustc --target "$target" --print target-libdir) ]]; then
+        echo "SKIP $target (missing core)" >&2
+        continue
+    fi
+    flags=(--edition 2021 --target "$target" -C panic=abort -C no-redzone=yes -C relocation-model=static -O --crate-type lib)
+    rustc "${flags[@]}" --emit="link=$work/libprogram.rlib,obj=$work/program.o" "$work/program.rs"
+    readelf -SW "$work/program.o"
+    nm -g "$work/program.o" > "$work/symbols"
+    test "$(grep -c ' T vy_fn_' "$work/symbols")" = 5
+    awk '$1=="U" && $2!="veyra_trap"{exit 1}' "$work/symbols"
+    flags+=(--extern "program=$work/libprogram.rlib" --emit=metadata -o "$work/abi.rmeta")
+    rustc "${flags[@]}" "$d/v1.rs"
+    for change in 's/(u8)/(u32)/g' 's/extern "C" fn()/fn()/' 's/() -> u32/() -> u8/'; do
+        sed "$change" "$d/v1.rs" > "$work/bad.rs"
+        if rustc "${flags[@]}" "$work/bad.rs" 2>"$work/error"; then exit 1; fi
+        grep -F 'error[E0308]' "$work/error"
+    done
+done
