@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+target=x86_64-unknown-none
+if [[ ! -d $(rustc --target "$target" --print target-libdir) ]]; then
+    echo 'SKIP bare-metal core (using host no_std for layout)' >&2
+    [[ ${REQUIRE_BOOT:-0} != 1 ]]
+    target=x86_64-unknown-linux-gnu
+fi
+target/debug/veyra emit-rust examples/freestanding.vy --freestanding -o "$work/program.rs"
+rustc --edition 2021 --target "$target" -C panic=abort -C no-redzone=yes -C relocation-model=static -O \
+    --crate-type=lib --emit=obj "$work/program.rs" -o "$work/core.o"
+as --64 "$d/guest.s" -o "$work/guest.o"
+ld -nostdlib -static -T checks/bah-100/layout.ld "$work/guest.o" "$work/core.o" -o "$work/image"
+nm -u "$work/image" > "$work/imports"
+test ! -s "$work/imports"
+objcopy -O binary "$work/image" "$work/payload"
+test "$(wc -c < "$work/payload")" -le 512
+test "$(wc -c < "$work/payload")" -gt 0
+as --64 "$d/bios.s" -o "$work/sector.o"
+ld -Ttext 0x7c00 -e boot --oformat binary "$work/sector.o" -o "$work/sector"
+test "$(wc -c < "$work/sector")" = 512
+test "$(od -An -tx1 -j510 "$work/sector" | tr -d ' ')" = 55aa
+cat "$work/sector" "$work/payload" > "$work/disk"
+truncate -s 1474560 "$work/disk"
+if ! command -v qemu-system-x86_64 >/dev/null; then
+    echo 'SKIP boot (qemu-system-x86_64 unavailable)' >&2
+    [[ ${REQUIRE_BOOT:-0} != 1 ]]
+    exit 0
+fi
+rc=0
+timeout 20 qemu-system-x86_64 -accel tcg -m 32M -nodefaults -display none -no-reboot \
+    -drive "file=$work/disk,format=raw,if=floppy,readonly=on" -boot a \
+    -device isa-debug-exit,iobase=0xf4,iosize=4 -debugcon "file:$work/events" || rc=$?
+test "$rc" = 33
+test "$(cat "$work/events")" = BSCT
+echo 'Boot, stack, computation and trap passed'
