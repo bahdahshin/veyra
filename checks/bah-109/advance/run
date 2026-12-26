@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+export BASE="$PWD"
+opts=(--edition 2021 --extern veyra=target/debug/libveyra.rlib "$here/adapter.rs")
+rustc "${opts[@]}" --test -o "$work/tests"
+"$work/tests"
+rustc "${opts[@]}" --emit=obj -o "$work/adapter.o"
+if [[ ${GPU_REQUIRED:-0} == 1 ]]; then
+    rustc "${opts[@]}" -C link-arg=-l:libcuda.so.1 -o "$work/device"
+    "$work/device"
+else
+    echo 'SKIP CUDA execution, use GPU_REQUIRED=1 on the GPU runner'
+fi
