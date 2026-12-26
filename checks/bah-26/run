@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=checks/bah-26
+export LC_ALL=C
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+rustc --edition 2021 -O "$d/views.rs" -o "$tmp/views"
+"$tmp/views"
+result=$(z3 -T:15 "$d/model.smt2")
+if [[ $result != $'sat\nsat\nunsat\nsat' ]]; then
+    echo "Unexpected solver transcript: $result" >&2
+    exit 1
+fi
