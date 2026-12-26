@@ -196,7 +196,14 @@ fn proof_command(
     Ok(0)
 }
 fn run() -> Result<u8, String> {
-    let args = env::args().skip(1).collect::<Vec<_>>();
+    let args = env::args_os()
+        .skip(1)
+        .enumerate()
+        .map(|(index, arg)| {
+            arg.into_string()
+                .map_err(|_| format!("argument {} is not valid Unicode", index + 1))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     if args == ["--version"] {
         println!("Veyra {VERSION}");
         return Ok(0);
