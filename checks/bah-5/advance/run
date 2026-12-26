@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+cat > "$work/a.vy" <<'VY'
+fn turn(x:u8)->u8{(x+1u8)*3u8}
+proof law(x:u8){turn(x)==x+x+x+3u8}
+fn main()->u32{if turn(255u8)==0u8{42}else{0}}
+VY
+src="$work/a.vy"
+"$vy" certify "$src" -o "$work/proof"
+"$vy" replay "$src" "$work/proof"
+"$vy" eval "$src" > "$work/out"
+printf '42\n' | cmp - "$work/out"
+"$vy" build "$src" -o "$work/app"
+"$work/app" | cmp - "$work/out"
+"$vy" emit-rust "$src" -o "$work/a.rs"
+rustc --edition 2021 "$work/a.rs" -o "$work/emitted"
+"$work/emitted" | cmp - "$work/out"
+"$vy" object "$src" -o "$work/lib.o"
+rustc --edition 2021 -C link-arg="$work/lib.o" "$here/check.rs" -o "$work/all"
+"$work/all"
+sed 's/42/43/' "$src" > "$work/stale.vy"
+"$vy" check "$work/stale.vy"
+if "$vy" replay "$work/stale.vy" "$work/proof"; then exit 1; fi
