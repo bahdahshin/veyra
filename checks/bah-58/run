@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+src=$here/sample.vy
+"$bin" emit-rust "$src" --freestanding -o "$work/code.rs"
+"$bin" object "$src" -o "$work/original.o"
+cp "$work/original.o" "$work/output.o"
+for level in 0 3; do
+    rustc --edition=2021 --crate-type=lib --emit=obj -C panic=abort -C opt-level="$level" -C no-redzone=yes "$work/code.rs" -o "$work/case.o"
+    rustc --edition=2021 -C panic=abort -C relocation-model=static -C link-arg="$work/case.o" "$here/caller.rs" -o "$work/caller"
+    "$work/caller"
+done
+killed=0
+mutant(){
+    sed "$1" "$src" > "$work/mutant.vy"
+    if "$bin" check "$work/mutant.vy" --json > "$work/diag"; then exit 1; fi
+    grep -Fq "\"category\":\"$2\"" "$work/diag" || { cat "$work/diag"; exit 1; }
+    if "$bin" object "$work/mutant.vy" -o "$work/output.o" 2>"$work/error"; then exit 1; fi
+    grep -Fq "$3" "$work/error"
+    cmp "$work/output.o" "$work/original.o"
+    killed=$((killed+1))
+}
+mutant '2s/1u32)/)/' syntax 'expected'
+mutant '2s/1u32/1u8/' type 'expected u32'
+mutant '1s/255u8/254u8/' proof counterexample
+mutant '1s/==/!=/' proof 'division by zero'
+mutant '2s/1u32/2u32/' proof 'out of bounds'
+mutant '2s/1u32/0u32/' proof counterexample
+test "$killed" -eq 6
+echo "$killed/6 mutations rejected, 512 native results checked"
