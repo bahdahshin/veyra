@@ -11,7 +11,7 @@ or changes a tag.
 
 Start in a clean Git checkout of the exact commit on x86-64 GNU/Linux.
 Use Ubuntu 24.04 as the CI reference, with Git, Bash, GNU coreutils,
-build-essential, binutils and the minimal Rust toolchain pinned in
+build-essential, binutils, Z3 and the minimal Rust toolchain pinned in
 `rust-toolchain.toml` already available on PATH. From the root run:
 
 ```sh
@@ -63,3 +63,30 @@ attestation of origin.
 4. For a faulty release, document the impact and last known good revision.
    Issue a new version and tag, never move an existing tag. Open the next
    unreleased changelog section and update the compatibility baseline.
+
+## Evidence required with each candidate
+
+The release job records Rust, Cargo, linker, Z3 and GNU objdump versions.
+Cargo.lock fixes Rust dependencies. There is no external extraction
+pipeline in this release. The built-in finite-v1 producer emits
+`buffer.vpc` twice from independently exported sources. Both copies and
+both replay transcripts must agree before staging. Each solver driver runs
+again in the first clean tree, including its negative controls. The five
+suite logs, replay log, certificate, input manifest, provenance and compiler
+are covered by SHA256SUMS. A failing driver stops the release.
+
+After checking the outer sums and run identity, use a separate trusted
+checkout at the recorded commit. Set `artifact` to the absolute path of
+the extracted candidate and run from the checkout root.
+
+```sh
+sha256sum -c "$artifact/inputs.sha256"
+./veyra replay examples/buffer.vy "$artifact/buffer.vpc"
+```
+
+A successful replay establishes only the bundled example's finite claims.
+The remaining logs summarize runs of their respective checkers. Rebuild
+from source and rerun them to adjudicate a discrepancy. Reject missing,
+stale or mismatched evidence even if a previous tag passed. Keep the
+whole evidence bundle with the immutable version tag. This process neither
+reconstructs the missing historical workspace nor certifies all emitted code.

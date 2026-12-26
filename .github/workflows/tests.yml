@@ -176,6 +176,10 @@ jobs:
         run: rustup toolchain install
       - name: Check launcher freshness
         run: scripts/check-launcher
+      - name: Install release evidence tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3 binutils
       - name: Run release tests and compare independent builds
         run: scripts/release
       - uses: actions/upload-artifact@v4
