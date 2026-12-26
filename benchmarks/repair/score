@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+cd "$(dirname "$0")/../.." || exit 1
+set -euo pipefail
+export LC_ALL=C
+if [[ -x /workspace/.veyra-tools/cargo/bin/cargo ]]; then
+    export RUSTUP_HOME=/workspace/.veyra-tools/rustup
+    export PATH=/workspace/.veyra-tools/cargo/bin:$PATH
+fi
+export RUSTUP_AUTO_INSTALL=0
+unset VEYRA_RUSTC RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export CARGO_TARGET_DIR=$PWD/target
+./dev build --release --offline --locked
+vy=target/release/veyra
+rustc -vV
+"$vy" --version
+[[ $(rustc -vV | sed -n 's/^host: //p') == x86_64-unknown-linux-gnu ]] || exit 2
+base=benchmarks/repair
+submissions=${1:-$base}
+# Accept exactly one implementation line per fixture and compare the
+# benchmark-owned obligations, so the scoring target cannot be edited.
+assess() {
+    local file=$1 original=$2
+    [[ -f $file ]] || { echo "Missing $file" >&2; exit 2; }
+    tail -n +2 "$file" > "$tmp/submitted"
+    tail -n +2 "$original" > "$tmp/tests"
+    cmp "$tmp/tests" "$tmp/submitted" || { echo "Changed obligations" >&2; exit 2; }
+    if ! "$vy" check "$file" >&2; then return 1; fi
+    "$vy" eval "$file" > "$tmp/value" || return 1
+    cmp -s "$tmp/value" <(printf '1\n')
+}
+total=0 initial=0 repaired=0
+for original in "$base"/draft/*.vy; do
+    name=${original##*/}
+    total=$((total+1))
+    if assess "$submissions/draft/$name" "$original"; then
+        initial=$((initial+1))
+        echo "$name initial-pass"
+    elif assess "$submissions/revision/$name" "$original"; then
+        repaired=$((repaired+1))
+        echo "$name repaired"
+    else
+        echo "$name failed"
+    fi
+done
+printf 'initial=%d/%d repaired=%d/%d final=%d/%d\n' "$initial" "$total" "$repaired" "$((total-initial))" "$((initial+repaired))" "$total"
+((initial + repaired == total))
