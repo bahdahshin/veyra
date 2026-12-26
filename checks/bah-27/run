@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=checks/bah-27
+export LC_ALL=C
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+rustc --edition 2021 --emit llvm-ir -C debuginfo=2 "$d/probe.rs" -o "$tmp/probe.ll"
+grep -Fq 'target triple = "x86_64-unknown-linux-gnu"' "$tmp/probe.ll"
+awk -f "$d/layout.awk" "$tmp/probe.ll"
+sed '/DW_TAG_member, name: "alloc"/s/align: 8,/size: 8, align: 8,/' "$tmp/probe.ll" > "$tmp/mutant.ll"
+if awk -f "$d/layout.awk" "$tmp/mutant.ll"; then
+    echo 'Accepted a nonempty allocator field' >&2
+    exit 1
+fi
