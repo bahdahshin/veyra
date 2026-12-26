@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+for cpu in x86-64 x86-64-v2; do
+    "$d/profile" linux "$cpu" baseline "$work/$cpu"
+done
+"$d/profile" none x86-64 integer --cfg
+for args in 'linux native baseline' 'none x86-64-v2 baseline' 'linux x86-64 integer'; do
+    if "$d/profile" $args --cfg; then exit 1; fi
+done
+if [[ -d $(rustc --target x86_64-unknown-none --print target-libdir) ]]; then
+    "$d/profile" none x86-64 integer "$work/bare"
+else
+    echo 'SKIP cross emission: install x86_64-unknown-none core' >&2
+fi
