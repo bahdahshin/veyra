@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+echo 'fn choose(b:bool, f:fn(u8)->u8, g:fn(u8)->u8, x:u8)->u8{if b {f(x)} else {g(x)}}' > "$work/choose.vy"
+build() {
+    rustc --edition 2021 -C opt-level="$1" --crate-type=lib --emit=obj -C panic=abort -C no-redzone=yes "$work/generated.rs" -o "$work/case.o"
+    rustc --edition 2021 "$here/caller.rs" -C link-arg="$work/case.o" -o "$work/caller"
+}
+"$bin" emit-rust "$work/choose.vy" --freestanding -o "$work/generated.rs"
+for level in 0 1 2 3 s z; do
+    build "$level"
+    "$work/caller"
+done
+sed 's/if b/if !b/' "$work/choose.vy" > "$work/mutant.vy"
+"$bin" emit-rust "$work/mutant.vy" --freestanding -o "$work/generated.rs"
+build 2
+if "$work/caller"; then exit 1; else test "$?" = 42; fi
