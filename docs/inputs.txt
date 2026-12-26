@@ -47,6 +47,7 @@
 100644 tests/compiler/representation.rs
 100644 tests/conformance.tsv
 100644 tests/examples.rs
+100644 tests/freestanding.rs
 100644 tests/frontend.rs
 100644 tests/integrity.rs
 100644 tests/o1.rs
