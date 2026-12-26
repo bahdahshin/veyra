@@ -1153,3 +1153,35 @@ mod o1;
 
 #[cfg(test)]
 mod o4;
+
+/// An entire parser result. A caller cannot splice unrelated trees into it.
+pub struct ParsedUnit(Vec<Definition>);
+
+/// Annotation is complete, but no proposition has been verified yet.
+pub struct TypedUnit(Vec<Definition>);
+
+impl ParsedUnit {
+    pub fn new(source: &str) -> Result<Self> {
+        parse(source).map(Self)
+    }
+
+    pub fn definitions(&self) -> &[Definition] {
+        &self.0
+    }
+
+    pub fn annotate(mut self) -> Result<TypedUnit> {
+        typecheck(&mut self.0)?;
+        Ok(TypedUnit(self.0))
+    }
+}
+
+impl TypedUnit {
+    pub fn definitions(&self) -> &[Definition] {
+        &self.0
+    }
+
+    pub fn verify(self) -> Result<Program> {
+        let reports = verify_typed(&self.0, MAX_STEPS)?;
+        Ok(Program(ProgramView { defs: self.0, reports }))
+    }
+}
