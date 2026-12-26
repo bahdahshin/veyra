@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+git ls-files --others -- checks > "$work/extra"
+if [[ -s $work/extra ]]; then cat "$work/extra" >&2; exit 1; fi
+git ls-files --stage -- checks > "$work/files"
+awk '$1=="120000" || ($4 ~ /\/run$/ && $1!="100755") { print > "/dev/stderr"; bad=1 }
+     END {exit bad}' "$work/files"
+git archive "$(git write-tree)" checks | tar -xf - -C "$work"
+for dir in "$work"/checks/bah-*; do
+    [[ -f $dir/run && -x $dir/run ]] || { echo "Missing runner: $dir" >&2; exit 1; }
+done
+diff -qr checks "$work/checks"

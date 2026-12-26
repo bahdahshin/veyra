@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+bin=target/debug/veyra
+
+audit="$here/audit"
+"$audit"
+tree=$(git write-tree)
+export GIT_INDEX_FILE="$work/index"
+git read-tree "$tree"
+git update-index --chmod=-x checks/bah-6/run
+if "$audit" 2> "$work/err"; then exit 1; fi
+grep -q 'checks/bah-6/run' "$work/err"
