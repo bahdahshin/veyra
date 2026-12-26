@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-38
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition 2021 "$here/units.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/units"
+printf 'fn inc(x:u32)->u32{x+1} // final comment' > "$work/lib.vy"
+echo 'proof works(){inc(3)==4}' > "$work/claims.vy"
+echo 'fn main()->u32{inc(41)}' > "$work/root.vy"
+"$work/units" "$work/lib.vy" "$work/claims.vy" "$work/root.vy" > "$work/all.vy"
+test "$(target/debug/veyra run "$work/all.vy")" = 42
+target/debug/veyra certify "$work/all.vy" -o "$work/cert"
+target/debug/veyra replay "$work/all.vy" "$work/cert"
+reject() {
+    if "$work/units" "$@" > "$work/out" 2>"$work/err"; then exit 1; fi
+    test ! -s "$work/out"
+}
+reject "$work/root.vy" "$work/lib.vy"
+reject "$work/lib.vy" "$work/./lib.vy"
+printf '\nproof bad(){false}' > "$work/claims.vy"
+reject "$work/lib.vy" "$work/claims.vy" "$work/root.vy"
+grep 'claims.vy:2:' "$work/err"
+printf 'fn half()->u32{' > "$work/a"
+printf '1}' > "$work/b"
+reject "$work/a" "$work/b"
