@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=checks/bah-33
+export LC_ALL=C
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+sed -n '/^6expect$/,$p' proofs/callers.x86_64 > "$tmp/expect"
+for line in '141 488b742408' '146 4885f6' '149 7434' '14b 488b7c2410' \
+    '150 ba01000000' '1a7 488b742408' '1ac 4885f6' '1af 7410' \
+    '1b1 488b7c2410' '1b6 ba01000000'; do
+    grep -Fxq "$line" "$tmp/expect"
+done
+grep -Eq '^155 ff1500000000 .*___rust_dealloc-0x4$' "$tmp/expect"
+grep -Eq '^1bb ff1500000000 .*___rust_dealloc-0x4$' "$tmp/expect"
+grep -Eq '^1c4 e800000000 .*_Unwind_Resume-0x4$' "$tmp/expect"
+result=$(z3 -T:15 "$d/model.smt2")
+if [[ $result != $'sat\nsat\nsat\nunsat\nsat' ]]; then
+    echo "Unexpected solver transcript: $result" >&2
+    exit 1
+fi
+./dev build --lib --locked --offline
+rustc --edition 2021 -C panic=unwind --extern veyra=target/debug/libveyra.rlib "$d/drops.rs" -o "$tmp/drops"
+"$tmp/drops"
