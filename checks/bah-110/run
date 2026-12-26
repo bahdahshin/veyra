@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-110
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export WEIGHTS="$work/weights.bin"
+rustc --edition 2021 --test "$here/model.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/tests"
+"$work/tests"
+target/debug/veyra run "$here/train.vy" > "$work/weight"
+test "$(cat "$work/weight")" = 3
+printf 'fn main()->u32{%su32 * 2u32}\n' "$(cat "$work/weight")" > "$work/inference.vy"
+test "$(target/debug/veyra run "$work/inference.vy")" = 6
