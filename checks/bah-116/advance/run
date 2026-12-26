@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+export BASE="$PWD" TENSOR="$work/input"
+rustc --edition 2021 "$here/producer.rs" -o "$work/producer"
+"$work/producer" produce "$TENSOR"
+opts=(--edition 2021 --extern veyra=target/debug/libveyra.rlib "$here/consumer.rs")
+rustc "${opts[@]}" --test -o "$work/tests"
+"$work/tests"
+rustc "${opts[@]}" --emit=obj -o "$work/consumer.o"
+if [[ ${GPU_REQUIRED:-0} != 1 ]]; then
+    echo 'SKIP GPU suite, set GPU_REQUIRED=1 for mandatory hardware'
+    exit 0
+fi
+nvidia-smi --query-gpu=name,driver_version --format=csv
+GPU_REQUIRED=1 checks/bah-109/run
+rustc "${opts[@]}" -C link-arg=-l:libcuda.so.1 -o "$work/consumer"
+"$work/consumer" "$TENSOR" "$work/output"
+"$work/producer" check "$work/output"
