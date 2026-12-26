@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export LC_ALL=C
+mkdir "$work/candidate"
+d=$work/candidate
+printf 'commit=%s\n' "$(git rev-parse HEAD)" > "$d/provenance.txt"
+sha256sum Cargo.lock Cargo.toml rust-toolchain.toml src/*.rs src/evidence/*.rs \
+  scripts/check-* proofs/* examples/buffer.vy > "$d/inputs.sha256"
+for f in veyra buffer.vpc arithmetic.log cursor.log indexing.log replay.log representation.log tuples.log; do echo fixture > "$d/$f"; done
+hash() { (cd "$d" && sha256sum veyra provenance.txt buffer.vpc inputs.sha256 *.log > SHA256SUMS); }
+reject() { if "$here/verify" "$d" > "$work/out" 2>&1; then exit 1; fi; }
+hash
+"$here/verify" "$d"
+printf edit >> "$d/veyra"
+reject
+hash
+touch "$d/extra"
+reject
+mv "$d/extra" "$work/extra"
+echo stale > "$d/inputs.sha256"
+hash
+reject

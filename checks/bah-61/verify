@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+[[ $# == 1 && -d $1 ]] || { echo 'Expected a candidate directory' >&2; exit 2; }
+dir=$(realpath -- "$1")
+git diff --quiet HEAD --
+[[ $(grep -Fc '[[package]]' Cargo.lock) == 1 ]]
+grep -Fxq 'name = "veyra"' Cargo.lock
+expected=$(git rev-parse HEAD)
+(
+    cd "$dir"
+    files=(veyra provenance.txt buffer.vpc inputs.sha256 arithmetic.log cursor.log indexing.log replay.log representation.log tuples.log)
+    for f in "${files[@]}" SHA256SUMS; do [[ -f $f && ! -L $f ]] || exit 1; done
+    diff -u <(printf '%s\n' "${files[@]}" SHA256SUMS | sort) <(find . -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+    sha256sum "${files[@]}" | diff -u SHA256SUMS -
+    grep -Fxq "commit=$expected" provenance.txt
+)
+sha256sum Cargo.lock Cargo.toml rust-toolchain.toml src/*.rs src/evidence/*.rs \
+  scripts/check-* proofs/* examples/buffer.vy | diff -u "$dir/inputs.sha256" -
+echo "Checked candidate contents and inputs for $expected"
