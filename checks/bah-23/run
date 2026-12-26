@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=checks/bah-23
+export LC_ALL=C
+actual=$(sed -n '/^13:/,/^16:/p; /^43:/,/^4b:/p' proofs/pop.x86_64)
+[[ $actual == $'13: 4c39fb\n16: 7346\n43: 48ffc3\n46: 4c39fb\n49: 7304\n4b: 49895e18' ]]
+result=$(z3 -T:15 "$d/model.smt2")
+if [[ $result != $'sat\nunsat\nsat' ]]; then
+    echo "Unexpected solver transcript: $result" >&2
+    exit 1
+fi
