@@ -1,0 +1,5 @@
+# Composing the obligations
+
+Let S be the bytes in source and P the checked tree. O1 relates S to the parsed tree. O2 preserves that tree and fixes its annotations and bindings. O3 relates evaluation on P to source evaluation. O4 authorizes exactly P on successful exhaustive replay. O5 supplies the relation on represented values. O6 extends that relation to expressions using O7 at every partial primitive and O8 at every call or branch. O9 lifts this result to the serialized wrapper R and erases only the verified claims. O10 binds R to the compiler argument and publication A. O11 transports the observation of R to execution of A under the toolchain contract.
+
+By substitution, if the above premises hold on the same intermediate objects, successful evaluation of S and execution of A agree on stdout. No implication follows for a different S, artifact or compiler configuration. The runner compares the witnesses and both endpoints for a trusted, terminating hosted input with a proof. Its text projections are audit aids and cannot themselves discharge the premises. Set SOURCE to select another trusted input. Do not run untrusted binaries.

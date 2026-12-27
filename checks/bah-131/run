@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+
+rustc --edition 2021 "$here/record.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/record"
+record(){
+    mkdir "$1"
+    cp "${SOURCE:-examples/buffer.vy}" "$1/source"
+    "$work/record" "$1"
+    "$vy" certify "$1/source" -o "$1/O4"
+    "$vy" replay "$1/source" "$1/O4"
+    "$vy" emit-rust "$1/source" -o "$1/cli.rs"
+    cmp "$1/cli.rs" "$1/O9"
+    AUDIT="$1" REAL="$(command -v rustc)" VEYRA_RUSTC="$work/compiler" "$vy" build "$1/source" -o "$1/O10"
+    cmp "$1/O10" "$1/linked"
+    "$1/O10" > "$1/O11"
+    cmp "$1/O3" "$1/O11"
+}
+cat > "$work/compiler" <<'SH'
+#!/usr/bin/env bash
+set -eu
+cmp "${@: -3:1}" "$AUDIT/O9"
+"$REAL" "$@"
+cp "${!#}" "$AUDIT/linked"
+SH
+chmod +x "$work/compiler"
+record "$work/a"
+record "$work/b"
+replay(){ diff -qr "$work/a" "$work/b"; }
+replay
+for artifact in source O{1..11}; do
+    printf x >> "$work/b/$artifact"
+    if replay >/dev/null; then exit 1; fi
+    cp "$work/a/$artifact" "$work/b/$artifact"
+done
+replay
