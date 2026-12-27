@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(cd "$(dirname "$0")" && pwd)
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+vy=target/debug/veyra
+
+rustc --edition 2021 --test "$d/gallery.rs" --extern veyra=target/debug/libveyra.rlib -o "$w/gallery"
+"$w/gallery"
+checks/bah-117/advance/run
+sed 's/let result: u8 =/let result =/' "$d/typed.txt" > "$w/current.vy"
+"$vy" certify "$w/current.vy" -o "$w/proof"
+"$vy" replay "$w/current.vy" "$w/proof"
+test "$("$vy" run "$w/current.vy")" = 42
+if [[ -n ${STUDY_DIR:-} ]]; then
+    mkdir -- "$STUDY_DIR"
+    cp "$d/typed.txt" "$w/current.vy" "$STUDY_DIR/"
+    sed 's/x + 1u8/x + 1/' "$w/current.vy" > "$STUDY_DIR/repair.vy"
+    printf '%s\n' "Predict the output before running the program." "Change the third input from 41 to 11 without changing the proof." "Repair the type error in repair.vy." > "$STUDY_DIR/tasks.txt"
+fi
+if [[ -z ${OBSERVATIONS:-} ]];then
+    echo 'SKIP participant observations'
+    test "${STUDY_REQUIRED:-0}" != 1
+fi
