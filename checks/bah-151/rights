@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(realpath -e "$2")
+components=(compiler libraries documentation generated notices)
+mapfile -t rows < "$1"
+[[ ${#rows[@]} == 5 ]] || exit 2
+for i in "${!rows[@]}"; do
+    IFS=$'\t' read -r item state file hash extra <<< "${rows[$i]}"
+    [[ $item == "${components[$i]}" && $state == approved && -z $extra ]] || {
+        echo "owner review required for ${components[$i]}" >&2; exit 2
+    }
+    [[ $file != /* && $hash =~ ^[0-9a-f]{64}$ ]] || exit 2
+    resolved=$(realpath -e -- "$root/$file")
+    [[ $resolved == "$root/"* && -f $resolved && -s $resolved ]] || exit 2
+    test "$(sha256sum < "$resolved" | cut -d' ' -f1)" = "$hash"
+done
