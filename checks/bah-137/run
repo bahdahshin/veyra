@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+
+scripts/source-snapshot initial | tar -xf - --strip-components=1 -C "$work"
+cd "$work"
+export CARGO_PKG_VERSION=0.0.2
+for round in a b; do
+    rustc --edition 2021 --crate-name veyra --crate-type lib --emit=mir,link src/lib.rs
+    rustc --edition 2021 --extern veyra=libveyra.rlib --emit=mir,link src/main.rs
+    awk -f "$here/audit.awk" veyra.mir main.mir > "$round"
+done
+cmp a b
+sed '/^fn lex(/,/^}/s/unwind: bb[0-9]*/unwind: bb999999/g' veyra.mir > mutant
+if awk -f "$here/audit.awk" mutant main.mir >/dev/null; then exit 1; fi
+grep -q 'drop(' a
+grep -q 'resume;' a
+grep -q 'push(' a
+if [[ -n ${MIR_REPORT:-} ]]; then cp a "$MIR_REPORT"; fi
+grep '^summary' a
+echo 'fn main()->u32{42}// λ' > valid.vy
+echo 'fn main()->u32{1+}' > invalid.vy
+for bin in ./main "$vy"; do
+    test "$("$bin" eval valid.vy)" = 42
+    if "$bin" check invalid.vy 2> errors; then exit 1; fi
+    grep -q 'invalid.vy:1:' errors
+    cp valid.vy original
+    ln -f valid.vy alias
+    if "$bin" build valid.vy -o alias 2> errors; then exit 1; fi
+    cmp original valid.vy
+done
