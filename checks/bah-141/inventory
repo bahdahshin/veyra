@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(dirname "$0")
+git rev-parse HEAD
+git rev-parse --is-shallow-repository
+git log --all --format='%H' -- build/verification/refactor/before verification/refactor-candidate
+for p in build/verification/refactor/before verification/refactor-candidate; do
+    if [[ -e $p ]]; then echo "Review $p"; else echo "Absent $p"; fi
+done
+if [[ $# == 0 ]]; then
+    awk '{print $1, "historical=unresolved"}' checks/bah-130/advance/claims
+    exit
+fi
+test $# = 1
+scripts/recover-before check "$1/source"
+for p in toolchain flags compiler.o trace mapping; do
+    [[ -s $1/$p && -f $1/$p && ! -L $1/$p ]] || { echo "Missing $p" >&2; exit 1; }
+    sha256sum "$1/$p"
+done
+awk 'NR==FNR {want[$1]=1; next}
+  NF!=5 || !($1 in want) || $2=="unresolved" || $3!~/^0x[0-9a-f]+$/ {exit 1}
+  {delete want[$1]; count++}
+  END { if(count!=11) exit 1 }' checks/bah-130/advance/claims "$1/mapping"
+echo 'Inventory complete. Identity and proof remain unresolved.'

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+"$d/inventory" > "$work/report"
+test "$(grep -c historical=unresolved "$work/report")" = 11
+cat "$work/report"
+mkdir "$work/before"
+echo fixture > "$work/before/input"
+scripts/recover-before capture "$work/before" "$work/source" synthetic
+for f in toolchain flags compiler.o trace; do echo synthetic > "$work/$f"; done
+awk '{print $1,"example 0x01 caller contract"}' checks/bah-130/advance/claims > "$work/mapping"
+"$d/inventory" "$work"
+for edit in '/^719 /d' 's/^719 /68 /' 's/0x01/-/'; do
+    sed -i "$edit" "$work/mapping"
+    if "$d/inventory" "$work"; then exit 1; fi
+    awk '{print $1,"example 0x01 caller contract"}' checks/bah-130/advance/claims > "$work/mapping"
+done
+cp checks/bah-130/advance/claims "$work/mapping"
+if "$d/inventory" "$work"; then exit 1; fi
