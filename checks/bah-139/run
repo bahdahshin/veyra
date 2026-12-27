@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+checks/bah-27/advance/run
+checks/bah-28/advance/run
+rustc --edition 2021 -O --emit=llvm-ir="$work/views.ll",link="$work/check" "$d/views.rs"
+"$work/check"
+sed -n '/^define .*@view(/,/^}/p' "$work/views.ll" > "$work/body"
+grep -F 'icmp ugt i64 %a, %b' "$work/body"
+grep -F 'icmp ugt i64 %b, %text.1' "$work/body"
+test "$(grep -c 'icmp sgt i8 .* -65' "$work/body")" = 2
+symbol=$(sed -n '/^define .*@copy(/,/^}/s/.*call void @\([^ (]*\)(.*/\1/p' "$work/views.ll")
+[[ $symbol == *String*Clone*clone ]]
+nm "$work/check" > "$work/names"
+awk -v s="$symbol" '$3==s && $2~/^[Tt]$/{print; n++}END{exit n!=1}' "$work/names"
+sha256sum "$work/check" "$work/views.ll"
+echo '589 layout-only, 590 field access erased, 66 UTF-8 view contract, 591 linked clone contract'
+echo 'Historical offsets remain unresolved.'
