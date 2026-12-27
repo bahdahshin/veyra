@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-146
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+echo previous > "$work/base"
+cp "$work/base" "$work/kept"
+reject() {
+    if "$vy" "$1" "$work/source" -o "$work/kept" > "$work/out" 2> "$work/err"; then exit 1; fi
+    cmp "$work/base" "$work/kept"
+    test ! -s "$work/out"
+    grep -iF "$2" "$work/err"
+}
+for kind in chain bindings groups width cases; do
+    case $kind in
+        chain) max=256; reason='expression chain' ;;
+        bindings) max=256; reason='let bindings' ;;
+        groups) max=255; reason='nesting limit' ;;
+        width) max=256; reason='buffer length' ;;
+        cases) max=16; reason='65536 cases' ;;
+    esac
+    for n in "$((max-1))" "$max" "$((max+1))"; do
+        awk -v n="$n" -v kind="$kind" -f "$here/generate.awk" > "$work/source"
+        if ((n>max)); then
+            for op in object emit-rust certify; do reject "$op" "$reason"; done
+        else
+            "$vy" emit-rust "$work/source" --freestanding -o "$work/code"
+            test -s "$work/code"
+        fi
+    done
+done
+echo 'fn main()->u32{42}' > "$work/source"
+mkdir "$work/destination"
+cp "$work/base" "$work/destination/kept"
+for path in "$work/destination" "/proc/veyra-output-$$"; do
+    if "$vy" build "$work/source" -o "$path" > "$work/out" 2> "$work/err"; then exit 1; fi
+    test ! -s "$work/out"
+    test -s "$work/err"
+done
+cmp "$work/base" "$work/destination/kept"
+test -z "$(find "$work" -name '.veyra-output-*' -print -quit)"
