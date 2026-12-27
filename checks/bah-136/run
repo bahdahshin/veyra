@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+
+src="$here/test.vy"
+"$vy" emit-rust "$src" --freestanding -o "$work/program.rs"
+"$vy" object "$src" -o "$work/core.o"
+cd "$work"
+rustc --edition=2021 --crate-name=veyra_program -C opt-level=2 -C panic=abort -C overflow-checks=off -C debug-assertions=off --crate-type=lib --emit=obj -C relocation-model=static -C no-redzone=yes program.rs -o rebuilt.o
+cmp rebuilt.o core.o
+record(){
+  for name in dispatch copy read; do
+    objcopy -O binary --only-section=".text.vy_fn_$name" "$1" raw
+    od -An -tx1 -v raw | tr -d ' \n'
+    echo
+  done
+  objdump -r "$1" | awk '/^RELOCATION RECORDS FOR/{s=$4} $2~/^R_/{sub(/-0x0+4$/,"-0x4",$3);print s,$1,$2,$3}'
+}
+record core.o > actual
+diff -u "$here/pin" actual
+objcopy --redefine-sym veyra_trap=wrong core.o other.o
+record other.o > changed
+if cmp -s changed actual; then exit 1; fi
+printf '\303' > ret
+objcopy --update-section .text.vy_fn_dispatch=ret core.o bad.o
+record bad.o > changed
+if cmp -s changed actual; then exit 1; fi
+rustc --edition=2021 "$here/caller.rs" -C relocation-model=static -C link-arg=core.o -o caller
+./caller
+for i in 2 4294967295; do
+    if ./caller "$i"; then exit 1; else test "$?" = 42; fi
+done
+sha256sum program.rs core.o caller
