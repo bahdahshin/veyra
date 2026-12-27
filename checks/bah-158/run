@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(cd "$(dirname "$0")" && pwd)
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+vy=target/debug/veyra
+
+rustc --edition=2021 --test "$d/bench.rs" -o "$w/test"
+"$w/test"
+rustc --edition=2021 -O --emit=obj "$d/bench.rs" -o "$w/bench.o"
+if [[ ${GPU_REQUIRED:-0} != 1 ]]; then echo 'SKIP cuBLAS benchmark'; exit 0; fi
+BLAS_REQUIRED=1 checks/bah-115/advance/run
+rustc -vV
+nvidia-smi --query-gpu=name,uuid,driver_version,memory.total --format=csv
+rustc --edition=2021 -O "$d/bench.rs" -l cudart -l cublas -o "$w/gpu"
+"$w/gpu"
