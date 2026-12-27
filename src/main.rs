@@ -13,7 +13,7 @@ use veyra::{
 };
 
 fn usage() -> String {
-    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json|--replay-cache DIR]\n       veyra check FILE --json [--hosted|--freestanding]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nAll commands typecheck and verify every proof before output.\nobject emits no_std native code; supply veyra_trap when embedding.\n")
+    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json]\n       veyra check FILE --json [--hosted|--freestanding]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nAll commands typecheck and verify every proof before output.\nobject emits no_std native code; supply veyra_trap when embedding.\n")
 }
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Temporary(PathBuf);
@@ -227,6 +227,7 @@ fn run() -> Result<u8, String> {
     }
     if args.is_empty() || args == ["--help"] || args == ["-h"] {
         print!("{}", usage());
+        println!("Optional: veyra check FILE --replay-cache DIR");
         return Ok(0);
     }
     if args.len() < 2 {
