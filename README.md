@@ -144,3 +144,12 @@ The existing output-only `main() -> unit { print("literal") }` remains supported
 for hosted smoke tests, with exact UTF-8 output and no added newline. It cannot
 be called, used in proofs, or compiled into freestanding objects. The external
 playground file is left unchanged.
+
+## License
+
+Veyra is licensed under the [Apache License, Version 2.0](LICENSE)
+(SPDX `Apache-2.0`). Third-party materials retain their own terms and notices.
+
+Using Veyra to compile your code does not by itself change its license.
+If you redistribute code that includes parts of Veyra or third-party
+components, review the license and notice requirements for those parts.
