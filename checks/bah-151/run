@@ -14,6 +14,12 @@ echo 'test-only placeholder' > "$work/package/terms"
 hash=$(sha256sum "$work/package/terms" | cut -d' ' -f1)
 awk -v h="$hash" '{print $1 "\tapproved\tterms\t" h}' "$here/decision.tsv" > "$work/ok"
 "$gate" "$work/ok" "$work/package"
+# Each component independently blocks distribution while pending.
+for row in 1 2 3 4 5; do
+    awk -v row="$row" 'NR==row {print $1 "\tpending\t-\t-"; next} {print}' "$work/ok" > "$work/held"
+    if "$gate" "$work/held" "$work/package" 2> "$work/why"; then exit 1; else test "$?" = 2; fi
+    grep -Fx "owner review required for $(sed -n "${row}p" "$work/ok" | cut -f1)" "$work/why"
+done
 head -4 "$work/ok" > "$work/short"
 if "$gate" "$work/short" "$work/package"; then exit 1; fi
 sed 's/^libraries/compiler/' "$work/ok" > "$work/duplicate"
