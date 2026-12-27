@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+target=x86_64-unknown-none
+if [[ ! -d $(rustc --target "$target" --print target-libdir) ]]; then
+    echo "SKIP $target unavailable" >&2
+    [[ ${REQUIRE_MATRIX:-0} != 1 ]]
+    exit
+fi
+checks/bah-98/advance/run
+checks/bah-118/advance/run
+build() {
+    [[ $1 == v1 ]] || return 2
+    checks/bah-98/advance/profile none "$2" "$3" "$work/unit" || return 2
+    rustc --edition 2021 --target "$target" -C panic=abort -C no-redzone=yes \
+        -C relocation-model=static -O --crate-type lib --emit=obj checks/bah-100/boot.rs -o "$work/start.o"
+    ld -nostdlib -static -T checks/bah-100/layout.ld "$work/start.o" "$work/unit/program.o" -o "$work/image"
+}
+for args in "v2 x86-64 integer" "v1 native integer" "v1 x86-64 baseline"; do
+    if build $args; then exit 1; else test "$?" = 2; fi
+    test ! -e "$work/start.o"
+done
+build v1 x86-64 integer
+nm -u "$work/image" > "$work/undefined"
+test ! -s "$work/undefined"
+nm "$work/image" > "$work/symbols"
+top=$(awk '$3=="stack_top"{print "0x"$1}' "$work/symbols")
+bottom=$(awk '$3=="stack_bottom"{print "0x"$1}' "$work/symbols")
+(( top - bottom == 16384 && top % 16 == 0 ))
+test "$(grep -c ' T vy_fn_' "$work/symbols")" = 5
+rustc -vV
+echo "ABI v1 stack=[$bottom,$top) alignment=16 undefined=0"
+cat "$work/unit/profile" "$work/symbols"
+readelf -SWl "$work/image"
