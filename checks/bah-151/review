@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+record=checks/bah-151/decision.tsv
+checks/bah-151/rights "$record" .
+test "$#" = 1
+test -z "$(git status --porcelain --untracked-files=normal)"
+git ls-files --error-unmatch "$record" >/dev/null
+while IFS=$'\t' read -r item state file hash; do
+    git ls-files --error-unmatch -- "$file" >/dev/null
+    git show "HEAD:$file" | cmp - "$file"
+done < "$record"
+checks/bah-71/preflight .
+checks/bah-61/verify "$1"
+checks/bah-66/advance/smoke "$1"
+echo 'Evidence matches local inputs. Owner review remains authoritative.'

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-151
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+gate="$here/rights"
+if "$gate" "$here/decision.tsv" .; then exit 1; else test "$?" = 2; fi
+if "$here/review" "$work/no-candidate" 2> "$work/log"; then exit 1; fi
+grep -q 'owner review required' "$work/log"
+mkdir "$work/package"
+echo 'test-only placeholder' > "$work/package/terms"
+hash=$(sha256sum "$work/package/terms" | cut -d' ' -f1)
+awk -v h="$hash" '{print $1 "\tapproved\tterms\t" h}' "$here/decision.tsv" > "$work/ok"
+"$gate" "$work/ok" "$work/package"
+head -4 "$work/ok" > "$work/short"
+if "$gate" "$work/short" "$work/package"; then exit 1; fi
+sed 's/^libraries/compiler/' "$work/ok" > "$work/duplicate"
+if "$gate" "$work/duplicate" "$work/package"; then exit 1; fi
+echo altered >> "$work/package/terms"
+if "$gate" "$work/ok" "$work/package"; then exit 1; fi
