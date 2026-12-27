@@ -13,7 +13,18 @@ fi
 target/debug/veyra emit-rust examples/freestanding.vy --freestanding -o "$work/program.rs"
 rustc --edition 2021 --target "$target" -C panic=abort -C no-redzone=yes -C relocation-model=static -O \
     --crate-type=lib --emit=obj "$work/program.rs" -o "$work/core.o"
-as --64 "$d/guest.s" -o "$work/guest.o"
+expected=BSCT
+status=33
+guest=$d/guest.s
+if [[ ${1:-} == --bad-canary ]]; then
+    sed "s/movl \$0x1234/movl \$0x1235/" "$guest" > "$work/bad.s"
+    guest=$work/bad.s
+    expected=BSC
+    status=35
+else
+    test $# = 0
+fi
+as --64 "$guest" -o "$work/guest.o"
 ld -nostdlib -static -T checks/bah-100/layout.ld "$work/guest.o" "$work/core.o" -o "$work/image"
 nm -u "$work/image" > "$work/imports"
 test ! -s "$work/imports"
@@ -35,6 +46,7 @@ rc=0
 timeout 20 qemu-system-x86_64 -accel tcg -m 32M -nodefaults -display none -no-reboot \
     -drive "file=$work/disk,format=raw,if=floppy,readonly=on" -boot a \
     -device isa-debug-exit,iobase=0xf4,iosize=4 -debugcon "file:$work/events" || rc=$?
-test "$rc" = 33
-test "$(cat "$work/events")" = BSCT
-echo 'Boot, stack, computation and trap passed'
+trace=$(cat "$work/events")
+echo "Boot trace=$trace status=$rc expected=$expected/$status"
+test "$rc" = "$status"
+test "$trace" = "$expected"

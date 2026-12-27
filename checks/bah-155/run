@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+if ! command -v qemu-system-x86_64 >/dev/null || [[ ! -d $(rustc --target x86_64-unknown-none --print target-libdir) ]]; then
+    echo 'SKIP required boot environment unavailable'
+    [[ ${REQUIRE_BOOT:-0} != 1 ]]
+    exit
+fi
+qemu-system-x86_64 --version
+export REQUIRE_BOOT=1
+checks/bah-120/advance/run
+checks/bah-120/advance/run --bad-canary
