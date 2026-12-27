@@ -82,7 +82,9 @@ mod cuda {
             _ => return Err("unsupported shape".into()),
         };
         let mut host = input.to_vec();
-        host.resize(input.len() + output, 0x7fc00000);
+        let end = input.len() + output;
+        host.resize(end, 0x7fc00000);
+        host.resize(end + 64, 0xa5b61fde);
         let bytes = host.len() * 4;
         let ptx = CString::new(include_str!("device.ptx")).unwrap();
         let symbol = CString::new(format!("vy_{name}")).unwrap();
@@ -101,7 +103,7 @@ mod cuda {
                 CStr::from_ptr(label.as_ptr())
             );
             check(cuCtxCreate_v2(&mut context, 0, dev))?;
-            let _context = Context(context);
+            let context_guard = Context(context);
             check(cuModuleLoadData(&mut module, ptx.as_ptr().cast()))?;
             check(cuModuleGetFunction(&mut f, module, symbol.as_ptr()))?;
             check(cuMemAlloc_v2(&mut device, bytes))?;
@@ -122,10 +124,18 @@ mod cuda {
             ))?;
             check(cuCtxSynchronize())?;
             check(cuMemcpyDtoH_v2(host.as_mut_ptr().cast(), device, bytes))?;
+            let status = cuCtxDestroy_v2(context_guard.0);
+            std::mem::forget(context_guard);
+            check(status)?;
+            eprintln!("{name} transferred {bytes} bytes each way, synchronized and destroyed context");
         }
         if &host[..input.len()] != input {
             return Err("input modified".into());
         }
+        if host[end..].iter().any(|&word| word != 0xa5b61fde) {
+            return Err("inactive tail modified".into());
+        }
+        host.truncate(end);
         Ok(host.split_off(input.len()))
     }
 }
