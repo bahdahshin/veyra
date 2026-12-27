@@ -1,10 +1,10 @@
-# Add a distribution readiness check pending the owner licensing decision
+# Review package licensing before a project release
 
-Document the owner decision and add an advisory local preflight for distribution metadata. This change does not select a license, grant distribution rights, modify Cargo metadata or block private builds. BAH-71 must remain open pending the owner's decision.
+The [Apache License, Version 2.0](../../LICENSE) covers Veyra. Cargo declares
+`Apache-2.0` and disables registry publication. The preflight checks metadata
+only. The [release review](../bah-151/README.md) remains pending.
 
-## Decision record for the owner
-
-There is no root license grant in the reviewed tree. Public source visibility alone cannot establish general reuse rights. Decide separately for the compiler, standard library candidates, examples, generated support code, documentation and third-party materials.
+## Owner review checklist
 
 1. Confirm who owns each component and whether prior contributors can authorize the selected terms. Record the scope of any exceptions.
 2. Decide whether distribution is internal only or external. For external releases, select explicit terms with the relevant rights holders and review whether redistributing a compiled binary or generated support code needs additional notices.

@@ -3,6 +3,8 @@ name = "veyra"
 version = "0.0.2"
 edition = "2021"
 rust-version = "1.85"
+license = "Apache-2.0"
+publish = false
 description = "An early systems and functional language with finite compile-time verification"
 
 [dependencies]
