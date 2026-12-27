@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-154
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+mkdir "$work/cache"
+file="$work/program.vy"
+echo 'fn f(x:u8)->u8{x} fn g(x:u8)->u8{f(x)} proof valid(a:u8){g(a)==a}' > "$file"
+check() { "$vy" check "$file" --replay-cache "$work/cache"; }
+check > "$work/miss"
+check > "$work/hit"
+grep -F '"cache":"hit"' "$work/hit"
+sed 's/"miss"/"hit"/' "$work/miss" | cmp - "$work/hit"
+grep -F '"cases":256' "$work/hit"
+printf x >> "$work/cache/"*.vpc
+if check > "$work/out" 2>"$work/err"; then exit 1; fi
+test ! -s "$work/out"
+grep -Fq 'trailing certificate' "$work/err"
+sed -i 's/{x}/{x + 0u8}/' "$file"
+check | grep -F '"cache":"miss"'
+sed -i 's/x + 0u8/x + 1u8/' "$file"
+if check > "$work/out" 2>"$work/err"; then exit 1; fi
+grep -F '"bindings":{"a":0}' "$work/out"
+echo 'proof unbounded(x:u32){true}' > "$file"
+if check > "$work/out" 2>"$work/err"; then exit 1; fi
+grep -Fq 'complete bool and u8' "$work/err"
+test "$(find "$work/cache" -name '*.vpc' | wc -l)" = 2

@@ -117,3 +117,11 @@ includes the replay driver, Rust toolchain, libraries and platform.
 A successful replay checks the source claim, without authenticating
 the author or proving compiler correctness. Replay cannot construct a
 checked Program, authorize emission or bypass ordinary verification.
+
+## Optional certificate replay
+
+Run `veyra check FILE --replay-cache DIR` with an existing private directory.
+The cache stores source and proof data. Every hit undergoes independent
+replay. A missing entry is created only after verification and replay.
+Corrupt entries fail the command. Remove the indicated file and rerun.
+The build, run and emission commands always perform fresh verification.

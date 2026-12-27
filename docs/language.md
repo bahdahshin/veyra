@@ -134,7 +134,7 @@ about complexity or termination.
 
 Proof declarations are checked afresh before `check`, `run`, `eval`, `emit-rust`,
 `object`, and `build`.
-There is no proof cache to become stale. Proof declarations are absent from the
+The optional check --replay-cache DIR command replays all cases on every hit. Proof declarations are absent from the
 emitted Rust, object and executable. They cannot justify arbitrary statements or be used
 as runtime data. A successfully checked proposition establishes only that exact
 finite proposition under the language's wrapping and trapping semantics. It does
