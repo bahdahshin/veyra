@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-142
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+rustc --edition 2021 "$here/sites.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/sites"
+printf '// λ\r\nfn a(\r\n x:u32\r\n)->u32 {\r\n x + }\r\nproof ok(){true}\r\nproof bad(){\r\n true && }\r\n' > "$work/bad"
+if "$work/sites" "$work/bad" > "$work/errors"; then exit 1; fi
+printf '5:6\n8:10\n' | diff - "$work/errors"
+printf '// λ\r\nfn ratio(\r\n x:u32, y:u32\r\n)->u32 {\r\n x / y\r\n}\r\nfn main()->u32{ratio(42,0)}\r\n' > "$work/input"
+"$work/sites" "$work/input" | grep -Fx '5:4..5'
+"$vy" emit-rust "$work/input" --freestanding -o "$work/generated.rs"
+rustc -O -g --edition 2021 --crate-type lib --emit=obj -C panic=abort "$work/generated.rs" -o "$work/check.o"
+pc=$(objdump -d --disassemble=vy_fn_ratio "$work/check.o" | awk '/[[:space:]]div[lq]?[[:space:]]/{sub(":","",$1); print $1}')
+test -n "$pc"
+line=$(grep -nF 'veyra_trap(5u32,4u32)' "$work/generated.rs" | head -1 | cut -d: -f1)
+addr2line -j .text.vy_fn_ratio -e "$work/check.o" "$pc" | grep -F "generated.rs:$line"
+if "$vy" run "$work/input" > "$work/out" 2> "$work/log"; then exit 1; fi
+grep -F '5:4' "$work/log"
+printf 'vy_fn_ratio+0x%s -> generated.rs:%s -> input:5:4..5\n' "$pc" "$line"
