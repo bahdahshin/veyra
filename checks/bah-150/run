@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc -vV
+target/debug/veyra emit-rust examples/freestanding.vy --freestanding -o "$work/lib.rs"
+for level in s 2 3; do
+    rustc --edition 2021 -C panic=abort -C no-redzone=yes -C opt-level="$level" \
+        --crate-type lib --emit=obj "$work/lib.rs" -o "$work/lib.o"
+    nm -u "$work/lib.o" > "$work/imports"
+    awk 'NF && $2!="veyra_trap" { print "unknown helper", $2; exit 1 }' "$work/imports"
+    objdump -d --disassemble=vy_fn_apply "$work/lib.o"
+    rustc --edition 2021 -O -C panic=abort -C no-redzone=yes -C link-arg="$work/lib.o" \
+        "$d/stack.rs" -o "$work/probe"
+    for pass in 1 2 3; do
+        echo "opt=$level pass=$pass"
+        "$work/probe" | tee "$work/$pass"
+        cmp "$work/1" "$work/$pass"
+    done
+done
