@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-149
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+src="$work/guard.vy"
+echo 'fn read(b:[u8;4], i:u32)->u8{get(b,i)}' > "$work/plain"
+cp "$work/plain" "$src"
+echo 'proof first(x:u8){read([x,1u8,2u8,3u8],0)==x}' >> "$src"
+"$vy" certify "$src" -o "$work/cert"
+"$vy" replay "$src" "$work/cert"
+for file in plain guard.vy; do
+    "$vy" emit-rust "$work/$file" --freestanding -o "$work/$file.rs"
+done
+cmp "$work/plain.rs" "$work/guard.vy.rs"
+grep -E 'if .*>=4u32.*veyra_trap.*get_unchecked' "$work/plain.rs"
+"$vy" object "$src" -o "$work/read.o"
+rustc --edition 2021 "$here/caller.rs" -C link-arg="$work/read.o" -o "$work/caller"
+"$work/caller" restore
+if "$work/caller" change > "$work/trap"; then exit 1; else test "$?" = 35; fi
+grep -Fx 'trap 1:30' "$work/trap"
+rustc --edition 2021 --extern veyra=target/debug/libveyra.rlib "$here/fuel.rs" -o "$work/fuel"
+"$work/fuel" "$src"
+sed 's/,0)==x/,4)==x/' "$src" > "$work/invalid"
+if "$vy" replay "$work/invalid" "$work/cert"; then exit 1; fi
+if "$vy" object "$work/invalid" -o "$work/bad.o"; then exit 1; fi
+test ! -e "$work/bad.o"
