@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(cd "$(dirname "$0")" && pwd)
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+vy=target/debug/veyra
+
+rustc --edition 2021 --crate-type=lib --crate-name profile "$d/profile.rs" -o "$w/libprofile.rlib"
+echo 'fn first(b:[u8;1])->u8{get(b,0)} fn last(b:[u8;256])->u8{get(b,255)}' > "$w/lib.vy"
+"$vy" object "$w/lib.vy" -o "$w/code.o"
+rustc --edition 2021 "$d/client.rs" --extern profile="$w/libprofile.rlib" -C link-arg="$w/code.o" -o "$w/client"
+"$w/client"
+reject(){
+    echo "fn main(){let mut x=profile::Owned::new([7]); $1}" > "$w/reject.rs"
+    if rustc --edition 2021 --extern profile="$w/libprofile.rlib" "$w/reject.rs" -o "$w/bad" 2>"$w/err";then exit 1;fi
+    grep -Fq "$2" "$w/err"
+}
+reject 'let s=x.share(); x.edit()[0]=1; assert_eq!(s[0],7);' E0502
+reject 'let s=x.edit(); x.edit()[0]=1; s[0]=7;' E0499
+reject 'let _wire=x.transfer(); x.edit()[0]=7;' E0382
