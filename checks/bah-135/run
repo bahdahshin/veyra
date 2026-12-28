@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+
+rustc --edition 2021 "$here/replay.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/check"
+"$work/check" examples/*.vy "$@"
