@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-147
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+cp src/*.rs "$work/"
+export CARGO_PKG_VERSION=0.0.2
+rustc -vV
+test "$(grep -Fc 'let yes = self.eval(c, env, depth + 1)?.number() != 0;' src/lib.rs)" = 1
+build() {
+    sed '/let yes = self.eval(c, env, depth + 1)?.number() != 0;/a\                eprintln!("branch if {}", yes);
+    ' src/lib.rs | sed "$1" > "$work/lib.rs"
+    rustc --edition 2021 --crate-name veyra --crate-type rlib "$work/lib.rs" -o "$work/libveyra.rlib"
+    rustc --edition 2021 "$here/oracle.rs" --extern veyra="$work/libveyra.rlib" -o "$work/oracle"
+}
+report() {
+    sort -u "$work/edges" > "$work/seen"
+    comm -23 "$here/required" "$work/seen" > "$work/missing"
+    cat "$work/missing"
+    test ! -s "$work/missing"
+}
+build ''
+"$work/oracle" partial > /dev/null 2> "$work/edges"
+if report; then exit 1; fi
+grep -Fx 'branch if false' "$work/missing"
+"$work/oracle" > "$work/control" 2> "$work/edges"
+report
+printf '3\n8\n' | cmp - "$work/control"
+echo "if edges covered 2/2"
+mutate() {
+    build "$2"
+    "$work/oracle" > "$work/actual" 2> "$work/edges"
+    if cmp -s "$work/control" "$work/actual"; then outcome=survived; else outcome=killed; fi
+    echo "$1 $outcome"
+    test "$outcome" = "$3"
+}
+mutate inverted '/let yes =/s/!= 0/== 0/' killed
+mutate dropped_else 's/if yes { y } else { n }/if yes { y } else { y }/' killed
+mutate unsigned_positive '/let yes =/s/!= 0/> 0/' survived
