@@ -227,6 +227,7 @@ fn run() -> Result<u8, String> {
     }
     if args.is_empty() || args == ["--help"] || args == ["-h"] {
         print!("{}", usage());
+        println!("Optional: veyra check FILE --replay-cache DIR");
         return Ok(0);
     }
     if args.len() < 2 {
@@ -249,6 +250,10 @@ fn run() -> Result<u8, String> {
         let source = fs::read_to_string(source_path)
             .map_err(|e| format!("{}: {e}", source_path.display()))?;
         return proof_feedback::check(source_path, &source);
+    }
+    if command == "check" && args.len() == 4 && args[2] == "--replay-cache" {
+        let source = fs::read_to_string(source_path).map_err(|e| e.to_string())?;
+        return proof_feedback::cached(source_path, &source, Path::new(&args[3]));
     }
     if matches!(command.as_str(), "certify" | "replay") {
         let certificate = match args.as_slice() {

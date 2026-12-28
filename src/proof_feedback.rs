@@ -103,3 +103,48 @@ pub(super) fn check(path: &Path, source: &str) -> Result<u8, String> {
     }
     Ok(0)
 }
+
+/// A cache key can select a candidate but can never authorize a proof.
+pub(super) fn cached(path: &Path, source: &str, dir: &Path) -> Result<u8, String> {
+    use std::fs::{self, File, OpenOptions};
+    use std::hash::{Hash, Hasher};
+    use std::io::{BufReader, ErrorKind, Write};
+
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut key = std::collections::hash_map::DefaultHasher::new();
+    fs::read(executable).map_err(|e| e.to_string())?.hash(&mut key);
+    (VERSION, veyra::MAX_CASES, veyra::MAX_STEPS, source).hash(&mut key);
+    let candidate = dir.join(format!("{:016x}.vpc", key.finish()));
+    let explain = |e| format!("{}: {e}", candidate.display());
+    let (status, cases) = match File::open(&candidate) {
+        Ok(file) => {
+            let count = evidence::replay(path, source, BufReader::new(file))
+                .map_err(|e| format!("{}: {e}", candidate.display()))?;
+            ("hit", count)
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            let program = match veyra::Program::load(source) {
+                Ok(p) => p,
+                Err(original) => {
+                    // Diagnostics alone must never turn a rejected load into success.
+                    check(path, source)?;
+                    return Err(diagnostic(path, source, original));
+                }
+            };
+            let mut bytes = Vec::new();
+            evidence::certify(source, &program, &mut bytes)?;
+            let count = evidence::replay(path, source, &bytes[..])?;
+            let mut out = OpenOptions::new().create_new(true).write(true)
+                .open(&candidate).map_err(explain)?;
+            if let Err(e) = out.write_all(&bytes).and_then(|_| out.sync_all()) {
+                drop(out);
+                let _ = fs::remove_file(&candidate);
+                return Err(explain(e));
+            }
+            ("miss", count)
+        }
+        Err(e) => return Err(explain(e)),
+    };
+    println!(r#"{{"format":"veyra-replay-v1","cache":"{status}","cases":{cases}}}"#);
+    Ok(0)
+}
