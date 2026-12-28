@@ -219,3 +219,26 @@ jobs:
           path: build/veyra-*/
           if-no-files-found: error
           retention-days: 14
+
+  boot-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install
+          rustup target add x86_64-unknown-none
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86
+          ./dev build --offline --locked
+      - name: Verify boot events and damaged canary
+        run: |
+          set -o pipefail
+          REQUIRE_BOOT=1 checks/bah-155/run 2>&1 | tee boot.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boot-evidence
+          path: boot.log
