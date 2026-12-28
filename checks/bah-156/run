@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(cd "$(dirname "$0")" && pwd)
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+vy=target/debug/veyra
+
+export BASE=$PWD
+opts=(--edition 2021 --extern veyra=target/debug/libveyra.rlib "$d/blas.rs")
+rustc "${opts[@]}" --test -o "$w/tests"
+"$w/tests"
+rustc "${opts[@]}" --emit=obj -o "$w/test.o"
+if [[ ${GPU_REQUIRED:-0} != 1 ]]; then echo "SKIP CUDA hardware (GPU_REQUIRED=1 requires it)"; exit 0; fi
+nvidia-smi --query-gpu=name,driver_version --format=csv
+checks/bah-116/advance/run
+rustc "${opts[@]}" -C link-arg=-l:libcuda.so.1 -C link-arg=-l:libblas.so.3 -o "$w/blas"
+"$w/blas"
