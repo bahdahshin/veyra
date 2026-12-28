@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(cd "$(dirname "$0")" && pwd)
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+vy=target/debug/veyra
+
+rustc --edition 2021 "$d/generate.rs" -o "$w/generate"
+for width in 0 257; do
+    if "$w/generate" "$width" > "$w/bad"; then exit 1; fi
+    test ! -s "$w/bad"
+done
+for width in 1 3 8 256; do
+    "$w/generate" "$width" > "$w/app.vy"
+    "$w/generate" "$width" example >> "$w/app.vy"
+    "$vy" certify "$w/app.vy" -o "$w/$width.cert"
+    "$vy" replay "$w/app.vy" "$w/$width.cert"
+    test "$("$vy" run "$w/app.vy")" = 42
+    "$vy" object "$w/app.vy" -o "$w/app.o"
+done
