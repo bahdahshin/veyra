@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+d=$(dirname "$0")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+sed -e '/^fn main()/a\    identity();' checks/bah-31/advance/probe.rs > "$work/test.rs"
+cat "$d/identity.rs" >> "$work/test.rs"
+rustc --edition 2021 -O "$work/test.rs" -o "$work/probe"
+mapfile -t words < <(grep -o 'self\.expect("[^"]*")' src/lib.rs | cut -d'"' -f2 | sort -u)
+for attempt in first second; do
+    "$work/probe" "${words[@]}" > "$work/$attempt.out"
+    library=$(head -1 "$work/$attempt.out")
+    test -f "$library"
+    readelf -n "$library" > "$work/elf"
+    {
+        grep 'Build ID:' "$work/elf"
+        sha256sum "$library"
+        sed -n '2p' "$work/$attempt.out"
+    } > "$work/$attempt"
+done
+cmp "$work/first" "$work/second"
+cat "$work/first"
+if [[ -n ${REVIEWED_BCMP:-} ]]; then cmp "$REVIEWED_BCMP" "$work/first"; fi
+sed 's/offset=.*/offset=changed/' "$work/first" > "$work/changed"
+if cmp -s "$work/first" "$work/changed"; then exit 1; fi
+checks/bah-33/run
+checks/bah-34/advance/run
