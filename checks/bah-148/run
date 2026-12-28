@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-148
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+rustc --edition 2021 "$here/import.rs" -o "$work/import"
+"$vy" certify "$here/partition.vy" -o "$work/module.vpc"
+"$work/import" "$work/module.vpc" "$here/partition.vy" "$here/caller.vy" > "$work/app.vy"
+"$vy" certify "$work/app.vy" -o "$work/app.vpc"
+"$vy" replay "$work/app.vy" "$work/app.vpc"
+sed 's/i < 255u8/i <= 255u8/' "$here/partition.vy" > "$work/edited"
+if "$work/import" "$work/module.vpc" "$work/edited" "$here/caller.vy" > "$work/out"; then exit 1; fi
+test ! -s "$work/out"
+for change in 's/successor(i)/i/g' 's/right(i, split)/right(i, split) || i == 0u8/g' 's/1u8 \/ remaining(i)/1u8 \/ (remaining(i) - 1u8)/'; do
+    sed "$change" "$here/caller.vy" > "$work/bad"
+    "$work/import" "$work/module.vpc" "$here/partition.vy" "$work/bad" > "$work/source"
+    if "$vy" certify "$work/source" -o "$work/rejected" 2> "$work/log"; then exit 1; fi
+    grep -E 'counterexample|division by zero' "$work/log"
+    test ! -e "$work/rejected"
+done
