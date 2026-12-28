@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+here=checks/bah-144
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+score() {
+    local name=$1 file=$2 expected=$3 compile=fail output=skip proof=skip
+    if "$vy" build "$file" -o "$work/app" 2>"$work/err"; then
+        compile=pass
+        if ! "$work/app" > "$work/result"; then output=runtime
+        elif printf '%s\n' "$expected" | cmp -s - "$work/result"; then output=pass
+        else output=wrong
+        fi
+        if [[ $name == name ]]; then
+            proof=missing
+            if "$vy" check "$file" | grep 'verified doubles' > /dev/null; then
+                proof=replay-failed
+                local cert="$work/$RANDOM.cert"
+                if "$vy" certify "$file" -o "$cert" && "$vy" replay "$file" "$cert" > "$work/report" && grep -q '^Replayed 256 cases' "$work/report"; then proof=pass; fi
+            fi
+        fi
+    fi
+    echo "$name $compile $output $proof"
+}
+"$vy" --version
+rustc -V
+for name in type block name; do
+    "$vy" check "checks/bah-47/advance/$name.vy" --json > "$work/$name.json" && exit 1
+    grep -q '"code":"VY' "$work/$name.json"
+done
+{
+    score type "$here/type.vy" 1
+    score block "$here/block.vy" 42
+    score name "$here/name.vy" 42
+} | tee "$work/scores"
+diff -u "$here/baseline" "$work/scores"
+score type checks/bah-47/advance/type.vy 1 | grep -Fx 'type fail skip skip'
+score name "$here/block.vy" 41 | grep -Fx 'name pass wrong missing'
+echo 'fn main()->u32{1/0}' > "$work/trap"
+score block "$work/trap" 42 | grep -Fx 'block pass runtime skip'
