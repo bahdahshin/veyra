@@ -1,0 +1,16 @@
+fn bump(x: u8) -> u8 { x + 1u8 }
+
+fn lift(b: [u8; 3]) -> [u8; 3] {
+    [bump(get(b, 0)), bump(get(b, 1)), bump(get(b, 2))]
+}
+
+proof placed(x: u8) {
+    get(lift([x, 1u8, 2u8]), 0) == bump(x) &&
+    get(lift([1u8, x, 2u8]), 1) == bump(x) &&
+    get(lift([1u8, 2u8, x]), 2) == bump(x)
+}
+
+fn main() -> u32 {
+    let result: u8 = get(lift([0u8, 1u8, 41u8]), 2);
+    if result == 42u8 { 42 } else { 0 }
+}
