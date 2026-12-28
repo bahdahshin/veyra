@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+
+rustc --edition 2021 "$here/check.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/check"
+"$work/check" "$work" examples/*.vy "$@"
+rustc --edition 2021 --emit=obj "$work/Hosted.rs" -o "$work/app.o"
+rustc --edition 2021 --crate-type lib --emit=obj "$work/Freestanding.rs" -o "$work/lib.o"
+checks/bah-127/advance/run
