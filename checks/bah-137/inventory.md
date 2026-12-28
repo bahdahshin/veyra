@@ -1,0 +1,3 @@
+Set MIR_REPORT to an absolute output filename to retain the report. A returned Result::Err follows ordinary control flow, while resume continues unwinding after cleanup. Unreachable is an obligation to exclude reaching that block. No assertion failure or unreachable edge proves successful execution.
+
+Every assumed-operation row requires a contract, including drops, storage growth inside Vec::push, command execution, indirect calls and formatting. Assume valid initialized inputs, live loans across reads, no stale references after relocation, and library cleanup consistent with the active panic strategy. The graph checks do not derive these properties or reason through opaque library bodies.
