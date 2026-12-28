@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(cd "$(dirname "$0")" && pwd)
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+vy=target/debug/veyra
+
+"$vy" certify "$d/gate.vy" -o "$w/gate.vpc"
+"$vy" replay "$d/gate.vy" "$w/gate.vpc"
+"$vy" object "$d/gate.vy" -o "$w/gate.o"
+export BASE=$PWD
+opts=(--edition=2021 -O --extern veyra=target/debug/libveyra.rlib "$d/train.rs")
+rustc "${opts[@]}" -C link-arg="$w/gate.o" -o "$w/train"
+"$w/train" "$w/cpu"
+rustc "${opts[@]}" --cfg cuda --emit=obj -o "$w/gpu.o"
+if [[ ${GPU_REQUIRED:-0} == 1 ]]; then
+    rustc "${opts[@]}" --cfg cuda -C link-arg="$w/gate.o" -C link-arg=-l:libcuda.so.1 -o "$w/device"
+    "$w/device" "$w/gpu"
+else
+    echo "SKIP CUDA training"
+fi
