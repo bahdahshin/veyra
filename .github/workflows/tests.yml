@@ -12,6 +12,19 @@ permissions:
   contents: read
 
 jobs:
+  bare-metal-abi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install
+          rustup target add x86_64-unknown-none
+          ./dev build --offline --locked
+          REQUIRE_MATRIX=1 checks/bah-152/run
+
   obligations:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
