@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(cd "$(dirname "$0")" && pwd)
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+vy=target/debug/veyra
+
+export ROOT=$PWD
+rustc --edition 2021 --test "$d/test.rs" -o "$w/test"
+"$w/test"
+"$vy" dense "$d/example.dense"

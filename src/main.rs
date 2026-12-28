@@ -13,7 +13,7 @@ use veyra::{
 };
 
 fn usage() -> String {
-    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json]\n       veyra check FILE --json [--hosted|--freestanding]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nAll commands typecheck and verify every proof before output.\nobject emits no_std native code; supply veyra_trap when embedding.\n")
+    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json]\n       veyra check FILE --json [--hosted|--freestanding]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nVeyra programs are typechecked and verified before output.\nExperimental: veyra dense FILE (CPU tensor data only, no proofs)\nobject emits no_std native code; supply veyra_trap when embedding.\n")
 }
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Temporary(PathBuf);
@@ -212,6 +212,7 @@ fn proof_command(
     }
     Ok(0)
 }
+mod tensor;
 fn run() -> Result<u8, String> {
     let args = env::args_os()
         .skip(1)
@@ -234,6 +235,15 @@ fn run() -> Result<u8, String> {
         return Err(usage());
     }
     let command = &args[0];
+    if command == "dense" {
+        if args.len() != 2 {
+            return Err("usage: veyra dense FILE".into());
+        }
+        let source = fs::read_to_string(&args[1]).map_err(|e| e.to_string())?;
+        let output = tensor::lower(&source).map_err(|e| format!("{}: {e}", args[1]))?;
+        std::io::stdout().write_all(output.as_bytes()).map_err(|e| e.to_string())?;
+        return Ok(0);
+    }
     let source_path = Path::new(&args[1]);
     if command == "check" && args.get(2).map(String::as_str) == Some("--json") {
         let mode = match &args[3..] {
