@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy="$PWD/target/debug/veyra"
+
+cp src/{lib,backend}.rs "$work"
+cat "$here/check.rs" >> "$work/lib.rs"
+CARGO_PKG_VERSION=0.0.2 rustc --edition 2021 "$work/lib.rs" -o "$work/test"
+"$work/test" examples/*.vy "$@"
