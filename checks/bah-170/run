@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=checks/bah-170
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition 2021 "$here/family.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/check"
+"$work/check"
+test "$(z3 "$here/guard.smt2")" = unsat
+test "$(sed 's/(bvuge i n)/(bvugt i n)/' "$here/guard.smt2" | z3 -in)" = sat
