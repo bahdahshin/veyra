@@ -1,0 +1,16 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+source checks/llvm-env
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+for n in 1 8 9 16 17 255 256; do
+ {
+ printf 'fn main()->u32 { let b = [0u8'
+ for ((i=1;i<n;i++)); do printf ',%su8' "$i"; done
+ printf ']; if get(b,%s)==%su8 { 42 } else { if get(b,4294967295)==0u8 {0} else {1} } }\n' "$((n-1))" "$((n-1))"
+ } >"$d/b.vy"
+ target/debug/veyra emit-llvm "$d/b.vy" -o "$d/b.ll"
+ grep -Eq "icmp uge i32 (4294967295|-1), $n" "$d/b.ll"
+ grep -q 'zext i32' "$d/b.ll"
+done

@@ -1,0 +1,5 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+source checks/llvm-env
+./dev test --offline --locked --bin veyra native::toolchain -- --ignored

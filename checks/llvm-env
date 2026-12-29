@@ -1,0 +1,9 @@
+# Sourced from repo root. The dedicated native lane always sets REQUIRE_LLVM.
+if [[ -z ${VEYRA_LLVM_BIN:-} && -x /usr/lib/llvm-19/bin/llc ]]; then
+    export VEYRA_LLVM_BIN=/usr/lib/llvm-19/bin
+fi
+if [[ ! -x ${VEYRA_LLVM_BIN:-/nonexistent}/llc ]]; then
+    echo 'SKIP LLVM 19.1.7 absent'
+    [[ ${REQUIRE_LLVM:-0} != 1 ]]
+    exit
+fi

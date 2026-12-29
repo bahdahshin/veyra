@@ -15,6 +15,6 @@ expected=$(git rev-parse HEAD)
     sha256sum "${files[@]}" | diff -u SHA256SUMS -
     grep -Fxq "commit=$expected" provenance.txt
 )
-sha256sum Cargo.lock Cargo.toml rust-toolchain.toml src/*.rs src/evidence/*.rs \
+sha256sum Cargo.lock Cargo.toml rust-toolchain.toml src/*.rs src/evidence/*.rs src/native/* \
   scripts/check-* proofs/* examples/buffer.vy | diff -u "$dir/inputs.sha256" -
 echo "Checked candidate contents and inputs for $expected"
