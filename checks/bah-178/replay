@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+git diff --exit-code HEAD -- src Cargo.toml Cargo.lock rust-toolchain.toml checks examples/buffer.vy dev
+mkdir -p target
+dir=target/compiler-replay
+mkdir "$dir"
+git rev-parse HEAD > "$dir/revision"
+{
+    rustc -Vv
+    cargo -V
+    z3 --version
+    ld --version
+    sha256sum "$(rustc --print sysroot)/bin/rustc" "$(command -v z3)" "$(command -v ld)"
+} > "$dir/toolchain"
+sha256sum Cargo.{toml,lock} rust-toolchain.toml dev src/*.rs src/evidence/*.rs \
+    examples/buffer.vy checks/bah-{131,133,136,160,164,168,169,170,171,173,178}/* > "$dir/inputs"
+cp checks/bah-164/{README.md,matrix} "$dir/"
+./dev build --offline --locked
+for id in 164 169 168 170 171 173 160 178; do
+    timeout 180 "checks/bah-$id/run" 2>&1 | tee "$dir/$id.log"
+    # Some checks are silent on success. Only append after a clean exit.
+    echo "BAH-$id scoped checks passed" >> "$dir/$id.log"
+done
+sha256sum --check --quiet "$dir/inputs"
+(cd "$dir" && sha256sum *.log revision toolchain inputs README.md matrix > SHA256SUMS)

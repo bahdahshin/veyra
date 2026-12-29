@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+./dev build --release --offline --locked
+export ROOT=$(mktemp -d)
+trap 'rm -rf "$ROOT"' EXIT
+export REAL=$(command -v rustc) VEYRA_RUSTC="$PWD/checks/bah-173/adapter"
+export MODE FAIL
+rustc -Vv | grep -Fx 'host: x86_64-unknown-linux-gnu'
+rustc -Vv | grep -Fx 'release: 1.100.1'
+for profile in debug release; do
+  vy=target/$profile/veyra
+  for MODE in build object; do
+    args=()
+    if [[ $MODE == object ]]; then
+      args+=(--freestanding)
+      cp checks/bah-136/test.vy "$ROOT/source"
+    else
+      cp examples/buffer.vy "$ROOT/source"
+    fi
+    "$vy" emit-rust "$ROOT/source" "${args[@]}" -o "$ROOT/expected.rs"
+    dest="$ROOT/result $profile $MODE"
+    echo prior > "$dest"
+    for FAIL in yes no; do
+      : > "$ROOT/paths"
+      if [[ $FAIL == yes ]]; then
+        if "$vy" "$MODE" "$ROOT/source" -o "$dest" 2>"$ROOT/err"; then exit 1; fi
+        grep -F 'native code generation failed' "$ROOT/err"
+        [[ $(cat "$dest") == prior ]]
+      else
+        "$vy" "$MODE" "$ROOT/source" -o "$dest"
+        cmp "$dest" "$ROOT/linked"
+        if [[ $MODE == build ]]; then
+          "$dest" > "$ROOT/out"
+          "$vy" eval "$ROOT/source" | cmp - "$ROOT/out"
+        fi
+      fi
+      [[ $(wc -l < "$ROOT/paths") == 2 ]]
+      while read -r path; do [[ ! -e $path ]]; done < "$ROOT/paths"
+    done
+    ln -f "$ROOT/source" "$ROOT/alias"
+    : > "$ROOT/paths"
+    if "$vy" "$MODE" "$ROOT/source" -o "$ROOT/alias" 2>"$ROOT/err"; then exit 1; fi
+    [[ ! -s $ROOT/paths ]]
+    sha256sum "$ROOT/source" "$ROOT/expected.rs" "$dest"
+  done
+done
+cmp "$ROOT/result debug object" "$ROOT/result release object"
+checks/bah-133/run
+checks/bah-136/run
