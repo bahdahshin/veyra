@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp -r src/evidence{,.rs} "$work/"
+cp checks/bah-168/ranks.rs "$work/"
+# Use the production diagnostic helper too.
+sed -n '/^fn diagnostic(/,/^}/p' src/main.rs >> "$work/ranks.rs"
+rustc --edition 2021 -O "$work/ranks.rs" --extern veyra=target/debug/libveyra.rlib -o "$work/ranks"
+"$work/ranks"

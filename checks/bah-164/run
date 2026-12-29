@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=checks/bah-164
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+validate(){
+  awk '
+  BEGIN {
+    split("- 1 2 2,3 2,4 5,7,8 5 5,7 6 9 10", deps)
+    split("R R R R R,H R R R,H R,F R,F R,F,T,H", premises)
+  }
+  NF!=7 || $1!="O" NR || $4!=deps[NR] || $5!=premises[NR] || $6!="test" || $7=="-" {exit 1}
+  END {if (NR!=11) exit 1}' "$1" || return 1
+  while read -r id path checker rest; do
+    [[ -s $path && -x checks/bah-$checker/run ]] || return 1
+  done < "$1"
+}
+validate "$here/matrix"
+for change in '6d' 's/R,H/R,NEW/g' 's/test/proved/g' 's/5,7,8/5/g'; do
+  sed "$change" "$here/matrix" > "$work/mutant"
+  if validate "$work/mutant"; then exit 1; fi
+done
+vy=target/debug/veyra
+echo 'proof law(x:bool){x || !x} fn main()->u32{1}' > "$work/s"
+"$vy" check "$work/s" | grep -F '2 cases'
+for case in 'proof p(){false}' 'proof p(){1/0==1}'; do
+  echo "$case" > "$work/s"
+  if "$vy" check "$work/s" 2>"$work/err"; then exit 1; fi
+  grep -E 'counterexample|division by zero' "$work/err"
+done
+# Double the subtree at every call to exceed the one-million-visit budget.
+{
+  echo 'fn f0()->bool{true}'
+  for i in {1..20}; do echo "fn f$i()->bool{f$((i-1))() && f$((i-1))()}"; done
+  echo 'proof p(){f20()}'
+} > "$work/s"
+if "$vy" check "$work/s" 2>"$work/err"; then exit 1; fi
+grep -E 'evaluation budget exhausted' "$work/err"

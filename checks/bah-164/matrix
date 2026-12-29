@@ -1,0 +1,11 @@
+O1 src/lib.rs 132 - R test parser-refinement
+O2 src/lib.rs 132 1 R test type-soundness
+O3 src/lib.rs 135 2 R test evaluator-induction
+O4 src/evidence/kernel.rs 135 2,3 R test replay-soundness
+O5 src/backend.rs 134 2,4 R,H test nested-layouts
+O6 src/backend.rs 134 5,7,8 R test expression-simulation
+O7 src/backend.rs 134 5 R test guard-dominance
+O8 src/backend.rs 136 5,7 R,H test call-simulation
+O9 src/backend.rs 131 6 R,F test whole-serialization
+O10 src/main.rs 133 9 R,F test publication-refinement
+O11 src/main.rs 136 10 R,F,T,H test native-transfer
