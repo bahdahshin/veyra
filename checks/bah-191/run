@@ -1,0 +1,48 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+source checks/llvm-env
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+v=target/debug/veyra
+observe(){
+ local stem=$1
+ shift
+ local rc=0
+ "$@" >"$stem.out" 2>"$stem.err" || rc=$?
+ echo "$rc" >"$stem.status"
+}
+compare(){
+ local src=$1
+ echo "Comparing $src"
+ observe "$t/rust" "$v" run "$src" --backend rust
+ if [[ $(cat "$t/rust.status") == 0 ]]; then
+   "$v" eval "$src" >"$t/reference"
+   cmp "$t/rust.out" "$t/reference"
+ else
+   grep -q '^veyra runtime: ' "$t/rust.err"
+ fi
+ for level in -O0 -O2; do
+   observe "$t/new" "$v" run "$src" --backend llvm "$level"
+   for suffix in out err status; do cmp "$t/rust.$suffix" "$t/new.$suffix"; done
+ done
+}
+for f in examples/*.vy checks/bah-183/control.vy; do
+ if grep -q '^fn main(' "$f"; then compare "$f"; fi
+done
+for input in '1 / 0 + 2 % 0' 'if get([1u8],4294967295)==0u8 {0} else {1}' 'if false && 1/0==0 {0} else {42}' 'if get([1u8 / 0u8], 4)==0u8 {0} else {1}' ; do
+ printf 'fn main()->u32 {\n    %s\n}\n' "$input" >"$t/boundary.vy"
+ compare "$t/boundary.vy"
+done
+for seed in 0 1 7 31 255 65535 4294967295; do
+ cat >"$t/seed-$seed.vy" <<SRC
+fn inc(x:u32)->u32{x+1}
+fn pick(b:bool)->fn(u32)->u32 { if b { inc } else { inc } }
+fn main()->u32 {
+ let n=$seed;
+ let f=pick(n%2==0);
+ if n==0 || 100/n<7 { f(n)*n } else { n-42 }
+}
+SRC
+ compare "$t/seed-$seed.vy"
+done

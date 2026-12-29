@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+v=target/debug/veyra
+export VEYRA_LLVM_BIN="$t"
+echo preserved >"$t/out"
+if "$v" build examples/buffer.vy --backend llvm -o "$t/out" 2>"$t/log"; then exit 1; fi
+grep -q 'VEYRA_LLVM_BIN' "$t/log"
+grep -qx preserved "$t/out"
+"$v" run examples/buffer.vy >"$t/default"
+"$v" run examples/buffer.vy --backend rust >"$t/explicit"
+echo 31 | cmp - "$t/default"
+cmp "$t/explicit" "$t/default"
