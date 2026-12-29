@@ -5,6 +5,8 @@ under BAH-168. The model has proofs for arbitrary binder shapes, evaluation
 trees and candidate cost lists. The model-to-Rust connection is tested on
 production artifacts. Full implementation refinement remains open.
 
+See also [the pure typing derivations](../bah-197/README.md) checked by the same formal job.
+
 ## Reproduction
 
 Use x86-64 Linux, the repository Rust toolchain, GNU coreutils, Git and

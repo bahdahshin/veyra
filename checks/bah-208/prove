@@ -21,12 +21,13 @@ fi
 [[ $revision =~ ^[0-9a-f]{40}$ ]]
 printf "%s\n" "$revision" > "$out/revision"
 sha256sum Cargo.{toml,lock} rust-toolchain.toml src/*.rs src/evidence/*.rs \
-    src/native/* proofs/*.v checks/bah-{168,208}/* examples/buffer.vy \
+    src/native/* proofs/*.v checks/bah-{168,197,208}/* examples/*.vy \
     target/debug/veyra "$(command -v coqc)" "$(command -v coqchk)" > "$out/inputs"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 rustc --edition 2021 checks/bah-208/export.rs --extern veyra=target/debug/libveyra.rlib -o "$work/export"
 cp proofs/*.v "$out/"
+checks/bah-197/run "$out/Units.v"
 for fixture in BufferCase Laws; do
     src=examples/buffer.vy
     if [[ $fixture == Laws ]]; then src=checks/bah-208/laws.vy; fi
@@ -44,6 +45,8 @@ done
     }
     if grep -nE "\b(Axiom[s]?|Admit|Admitted|admit|Parameter[s]?|Abort|Conjecture|Unsafe|native_cast_no_check|vm_cast_no_check|exact_no_check)\b|Unset (Guard|Positivity|Universe) Checking" ./*.v; then exit 1; fi
     check Replay 8
+    check Typing 7
+    check Units 8
     check Core 5
     check Wire 5
     check Controls 0
@@ -61,8 +64,15 @@ done
     timeout 60 coqc -q Mutant.v >mutant.log 2>&1 || rc=$?
     test "$rc" = 1
     grep -qE 'Unable to unify.*(true.*false|false.*true)' mutant.log
-    timeout 300 coqchk -silent Replay Core Wire Controls BufferCase Laws
+    # Change the inferred width of a variable but keep the raw tree.
+    sed "0,/Ann (Name 1) \[\] U8/s//Ann (Name 1) [] U32/" Units.v > WrongWidth.v
+    if cmp -s Units.v WrongWidth.v; then exit 1; fi
+    rc=0
+    timeout 60 coqc -q WrongWidth.v >width-mutant.log 2>&1 || rc=$?
+    test "$rc" = 1
+    grep -q "Unable to unify" width-mutant.log
+    timeout 300 coqchk -silent Replay Core Wire Controls BufferCase Laws Typing Units
 )
 sha256sum -c --quiet "$out/inputs"
 (cd "$out" && sha256sum revision inputs *.v *.vpc *.log > SHA256SUMS)
-echo 'Coq checked the replay model and two exported certificates.'
+echo 'Coq checked the replay model, two certificates and eight pure typing derivations.'

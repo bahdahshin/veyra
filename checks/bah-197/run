@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Normal regression suite builds the exporter without requiring Coq.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition 2021 checks/bah-197/export.rs --extern veyra=target/debug/libveyra.rlib -o "$work/export"
+"$work/export" examples/{arithmetic,buffer,division,freestanding,function-choice,packet,saturating}.vy \
+  checks/bah-208/laws.vy >"$work/Units.v"
+test "$(grep -c '^Theorem checked' "$work/Units.v")" = 8
+if "$work/export" examples/greeting.vy >/dev/null 2>"$work/error"; then exit 1; fi
+grep -q 'outside the pure judgment' "$work/error"
+if [[ $# == 1 ]]; then cp "$work/Units.v" "$1"; fi

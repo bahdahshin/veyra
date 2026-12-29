@@ -17,6 +17,7 @@
 100644 proofs/Controls.v
 100644 proofs/Core.v
 100644 proofs/Replay.v
+100644 proofs/Typing.v
 100644 proofs/Wire.v
 100644 proofs/arithmetic.smt2
 100644 proofs/callers.awk
