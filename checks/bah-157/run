@@ -12,10 +12,17 @@ export BASE=$PWD
 opts=(--edition=2021 -O --extern veyra=target/debug/libveyra.rlib "$d/train.rs")
 rustc "${opts[@]}" -C link-arg="$w/gate.o" -o "$w/train"
 "$w/train" "$w/cpu"
+"$w/train" "$w/cpu" reload
+head -c 20 "$w/cpu" >"$w/truncated"
+if "$w/train" "$w/truncated" reload 2>"$w/error"; then exit 1; fi
+grep -Fq "wrong weight byte count" "$w/error"
 rustc "${opts[@]}" --cfg cuda --emit=obj -o "$w/gpu.o"
 if [[ ${GPU_REQUIRED:-0} == 1 ]]; then
     rustc "${opts[@]}" --cfg cuda -C link-arg="$w/gate.o" -C link-arg=-l:libcuda.so.1 -o "$w/device"
     "$w/device" "$w/gpu"
+    "$w/train" "$w/gpu" reload
+    "$w/device" "$w/cpu" reload
+    "$w/device" "$w/gpu" reload
 else
     echo "SKIP CUDA training"
 fi

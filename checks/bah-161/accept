@@ -15,6 +15,7 @@ case "$1" in
     157)
         grep -q '^linear transferred .*synchronized and destroyed context$' "$log"
         grep -q '^cuda=true loss .* -> ' "$log"
+        [[ $(grep -c '^reload cuda=true ' "$log") -eq 2 ]]
         ;;
     158)
         grep -q '^cuBLAS=[0-9]' "$log"
