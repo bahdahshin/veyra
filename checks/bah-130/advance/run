@@ -19,7 +19,7 @@ rustc --edition 2021 checks/bah-34/replay.rs -o "$work/replay"
     echo 'veyra-cursors v1 historical=unresolved'
     echo 'cargo build --release --locked --offline --lib'
     rustc -vV
-    sha256sum Cargo.toml Cargo.lock rust-toolchain.toml src/*.rs src/evidence/*.rs
+    sha256sum Cargo.toml Cargo.lock rust-toolchain.toml src/*.rs src/evidence/*.rs src/native/*
     (cd "$work"; sha256sum compiler.o)
     echo 'entry: live exclusive parser, initialized vector, valid index, disjoint output, SysV AMD64'
     echo 'callers: ty+1ba expr+efa expect(inlined) unwind: expect+1a7'
