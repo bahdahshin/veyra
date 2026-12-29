@@ -312,7 +312,7 @@ fn run() -> Result<u8, String> {
                 output = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
-            "--freestanding" if !free => {
+            "--freestanding" if !free || command == "emit-rust" => {
                 free = true;
                 i += 1;
             }
