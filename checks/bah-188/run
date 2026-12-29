@@ -1,0 +1,25 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+source checks/llvm-env
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+export VEYRA_RUSTC=/nonexistent
+v=target/debug/veyra
+for level in -O0 -O2; do
+ echo 'fn main()->unit { print("λ\u0000Z") }' >"$d/x.vy"
+ "$v" build "$d/x.vy" --backend llvm "$level" -o "$d/a"
+ "$d/a" >"$d/out"
+ printf 'λ\0Z' | cmp - "$d/out"
+ rc=0
+ "$d/a" >/dev/full 2>"$d/err" || rc=$?
+ test "$rc" = 1
+ echo 'veyra runtime: output failed' | cmp - "$d/err"
+ test "$("$v" run checks/bah-183/control.vy --backend llvm "$level")" = 4294967295
+ echo 'fn main()->u32 { 1 / 0 }' >"$d/x.vy"
+ rc=0
+ "$v" run "$d/x.vy" --backend llvm "$level" >"$d/out" 2>"$d/err" || rc=$?
+ test "$rc" = 1
+ test ! -s "$d/out"
+ echo 'veyra runtime: 1:20: division by zero' | cmp - "$d/err"
+done
