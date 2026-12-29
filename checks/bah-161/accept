@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# A second line of defense against accidental early success or host-only runs.
+# Never substitute these checks for the original suite exit code.
+set -euo pipefail
+log=$2
+if grep -Eiq '(^|[[:space:]])skip(ped)?([[:space:]]|$)' "$log"; then exit 1; fi
+grep -q '^CUDA device 0:' "$log" || [[ $1 == 158 ]]
+case "$1" in
+    156)
+        grep -Fxq '131 synchronized output lanes matched' "$log"
+        grep -Fxq 'BLAS producer and dense kernel matched' "$log"
+        grep -q '^add transferred .*synchronized and destroyed context$' "$log"
+        grep -q '^linear transferred .*synchronized and destroyed context$' "$log"
+        ;;
+    157)
+        grep -q '^linear transferred .*synchronized and destroyed context$' "$log"
+        grep -q '^cuda=true loss .* -> ' "$log"
+        [[ $(grep -c '^reload cuda=true ' "$log") -eq 2 ]]
+        ;;
+    158)
+        grep -q '^cuBLAS=[0-9]' "$log"
+        grep -Fxq 'validated_and_released=1' "$log"
+        for op in upload matmul download reduce train end_to_end; do
+            grep -q "^$op batch_ns=.* slow_control_ns=" "$log"
+        done
+        grep -q '^device_used_after_training_bytes=' "$log"
+        ;;
+    *) exit 2 ;;
+esac

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+# The repository-wide runner has no hardware or output directory.
+if [[ $# == 0 && ${GPU_REQUIRED:-0} != 1 ]]; then
+    echo "Checking verdict parser only. No device evidence."
+    exec checks/bah-161/test
+fi
+: "${1:?supply a new evidence directory}"
+[[ ${GPU_REQUIRED:-} == 1 ]] || { echo "GPU_REQUIRED=1 is mandatory" >&2; exit 2; }
+mkdir "$1"
+out=$(realpath "$1")
+printf 'suite\texit\tevidence\n' >"$out/status.tsv"
+git rev-parse HEAD >"$out/revision"
+rustc -vV >"$out/compiler"
+sha256sum checks/bah-109/{device.ptx,add.vy} checks/bah-157/gate.vy >"$out/inputs.sha256"
+failed=0
+for suite in 156 157 158; do
+    log="$out/$suite.log"
+    status=0
+    "checks/bah-$suite/run" >"$log" 2>&1 || status=$?
+    cat "$log"
+    verdict=fail
+    if [[ $status == 0 ]] && checks/bah-161/accept "$suite" "$log"; then
+        verdict=pass
+    else
+        failed=1
+    fi
+    printf '%s\t%s\t%s\n' "$suite" "$status" "$verdict" >>"$out/status.tsv"
+done
+cat "$out/status.tsv"
+exit "$failed"

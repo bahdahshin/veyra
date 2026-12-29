@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+for suite in 156 157 158; do
+    echo "cuda=false loss 1 -> 0" >"$w/log"
+    if ./accept "$suite" "$w/log"; then exit 1; fi
+done
+cat >"$w/log" <<'LOG'
+CUDA device 0: synthetic test
+linear transferred 400 bytes each way, synchronized and destroyed context
+cuda=true loss 1 -> 0
+reload cuda=true CPU fixture
+reload cuda=true GPU fixture
+LOG
+./accept 157 "$w/log"
+echo "SKIP CUDA" >>"$w/log"
+if ./accept 157 "$w/log"; then exit 1; fi
+if GPU_REQUIRED=0 ./run "$w/out"; then exit 1; fi
+test ! -e "$w/out"

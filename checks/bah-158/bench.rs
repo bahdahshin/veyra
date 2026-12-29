@@ -1,18 +1,7 @@
-fn threshold(mut t: [u64; 7]) -> u64 {
-    t.sort_unstable();
-    let mid = t[3];
-    let mut mad = t.map(|x| x.abs_diff(mid));
-    mad.sort_unstable();
-    mid + (6 * mad[3]).max(mid / 10)
-}
-#[test]
-fn outliers() {
-    assert_eq!(threshold([100, 100, 100, 100, 100, 100, 500]), 110);
-    assert_eq!(threshold([1, 2, 3, 4, 5, 6, 7]), 16);
-}
+include!("stats.rs");
 #[cfg(not(test))]
 mod gpu {
-    use super::threshold;
+    use super::stats;
     use std::{
         ffi::c_void,
         ptr::null_mut,
@@ -24,6 +13,8 @@ mod gpu {
     const L: i32 = N * N;
     const BYTES: usize = L as usize * 4;
     extern "C" {
+        fn cudaRuntimeGetVersion(version: *mut i32) -> i32;
+        fn cudaDriverGetVersion(version: *mut i32) -> i32;
         fn cudaMalloc(p: *mut P, size: usize) -> i32;
         fn cudaFree(p: P) -> i32;
         fn cudaMemcpy(dst: *mut c_void, src: *const c_void, size: usize, kind: i32) -> i32;
@@ -66,19 +57,25 @@ mod gpu {
             start.elapsed().as_nanos() as u64
         };
         let samples = std::array::from_fn(|_| measure(&mut op));
-        let limit = threshold(samples);
+        let (median, mad, limit) = stats(samples);
         let start = Instant::now();
         measure(&mut op);
         std::thread::sleep(Duration::from_nanos(limit + 1));
         let slow = start.elapsed().as_nanos();
         assert!(slow > limit as u128);
-        println!("{label} batch_ns={samples:?} limit_ns={limit} slow_control_ns={slow}");
+        println!("{label} batch_ns={samples:?} median_ns={median} mad_ns={mad} limit_ns={limit} slow_control_ns={slow}");
     }
     pub fn run() {
         // SAFETY: CUDA 12 LP64 ABI with default host scalar pointer mode. All
         // device arrays hold L f32 elements. Inputs live until synchronous copy
         // completion. Every batch uses the default stream and waits for completion.
         unsafe {
+            let cold = Instant::now();
+            let (mut runtime, mut driver) = (0, 0);
+            ok(cudaRuntimeGetVersion(&mut runtime));
+            ok(cudaDriverGetVersion(&mut driver));
+            println!("runtime={runtime} driver_api={driver}");
+            assert_eq!(runtime / 1000, 12);
             let mut h = null_mut();
             ok(cublasCreate_v2(&mut h));
             let mut version = 0;
@@ -91,6 +88,11 @@ mod gpu {
             for b in &mut buffers {
                 ok(cudaMalloc(b, BYTES));
             }
+            ok(cudaDeviceSynchronize());
+            println!(
+                "cold_init_ns={} sync=cudaDeviceSynchronize",
+                cold.elapsed().as_nanos()
+            );
             let [a, b, y, one, g] = buffers;
             let inputs: [Vec<f32>; 3] = [5, 7, 1].map(|modulus| {
                 (0..L)
@@ -103,12 +105,13 @@ mod gpu {
                     })
                     .collect()
             });
-            batch("upload", || {
+            let upload = || {
                 for (dst, src) in [a, b, one].into_iter().zip(&inputs) {
                     ok(cudaMemcpy(dst.cast(), src.as_ptr().cast(), BYTES, 1));
                 }
                 ok(cudaDeviceSynchronize());
-            });
+            };
+            batch("upload", upload);
             let mat = || ok(cublasSgemm_v2(h, 0, 0, N, N, N, &1., b, N, a, N, &0., y, N));
             batch("matmul", || {
                 mat();
@@ -120,7 +123,7 @@ mod gpu {
                 ok(cudaDeviceSynchronize());
             });
             let close = |a: f32, b: f32| {
-                assert!(a.is_finite() && b.is_finite() && (a - b).abs() < 1e-5 + 1e-5 * b.abs())
+                assert!(a.is_finite() && b.is_finite() && (a - b).abs() <= 1e-5 + 1e-5 * b.abs())
             };
             for (i, &v) in cpu.iter().enumerate() {
                 let n = N as usize;
@@ -141,12 +144,19 @@ mod gpu {
             batch("reduce", || sum = dot(one));
             close(sum, cpu.iter().sum());
             let mut weight = 0.;
-            batch("train", || {
+            let train = |weight: &mut f32| {
                 mat();
                 ok(cudaMemcpy(g.cast(), y.cast(), BYTES, 3));
                 ok(cublasSaxpy_v2(h, L, &-2., one, 1, g, 1));
-                weight = 0.5 - 0.01 * dot(g) / L as f32;
+                *weight = 0.5 - 0.01 * dot(g) / L as f32;
+            };
+            batch("train", || train(&mut weight));
+            let isolated = weight;
+            batch("end_to_end", || {
+                upload();
+                train(&mut weight);
             });
+            close(isolated, weight);
             close(
                 weight,
                 0.5 - 0.01 * cpu.iter().map(|v| v * (v - 2.)).sum::<f32>() / L as f32,
@@ -158,6 +168,7 @@ mod gpu {
             for p in buffers {
                 ok(cudaFree(p));
             }
+            println!("validated_and_released=1");
         }
     }
 }

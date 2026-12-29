@@ -36,8 +36,14 @@ fn dense(x: [f32; 6], p: Values, gpu: bool) -> Values {
 fn loss(y: Values) -> f32 {
     y.iter().map(|v| v * v * 0.5).sum()
 }
+fn supported(features: &[f32], saved: &Values) -> bool {
+    features
+        .iter()
+        .chain(saved)
+        .all(|v| v.is_finite() && *v >= 0.)
+}
 fn reverse(saved: Values, gpu: bool) -> Values {
-    assert!(saved.iter().all(|v| v.is_finite() && *v >= 0.));
+    assert!(supported(&X, &saved));
     // SAFETY: generated signature is extern C (bool, u32) -> u32.
     let g = saved.map(|v| f32::from_bits(unsafe { vy_fn_reverse(v > 0., v.to_bits()) }));
     if !gpu {
@@ -68,13 +74,67 @@ fn compare(a: Values, b: Values) {
         assert!(x.is_finite() && y.is_finite() && (x - y).abs() <= 1e-5 + y.abs() * 1e-5);
     }
 }
-fn main() {
-    let gpu = cfg!(cuda);
+const HEADER: &[u8] = b"VY157 f32le 2x5+5\n";
+fn decode(bytes: &[u8]) -> Result<Values, &'static str> {
+    let data = bytes
+        .strip_prefix(HEADER)
+        .ok_or("incompatible model shape or format")?;
+    if data.len() != 60 {
+        return Err("wrong weight byte count");
+    }
+    let q: Values =
+        std::array::from_fn(|i| f32::from_le_bytes(data[4 * i..4 * i + 4].try_into().unwrap()));
+    if !q.iter().all(|v| v.is_finite()) {
+        return Err("nonfinite weight");
+    }
+    Ok(q)
+}
+fn initial() -> Values {
     let mut seed = 19u32;
-    let mut p: Values = std::array::from_fn(|_| {
+    std::array::from_fn(|_| {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         (1 + (seed >> 28)) as f32 / 32.
-    });
+    })
+}
+fn cpu_step(p: Values) -> Values {
+    let g = reverse(dense(X, p, false), false);
+    std::array::from_fn(|i| p[i] - 0.03125 * g[i])
+}
+fn main() -> Result<(), String> {
+    let args: Vec<_> = std::env::args().collect();
+    let path = &args[1];
+    let gpu = cfg!(cuda);
+    let mut p = initial();
+    let mut reference = p;
+    if args.get(2).map(String::as_str) == Some("reload") {
+        let q = decode(&fs::read(path).map_err(|e| e.to_string())?)?;
+        for _ in 0..8 {
+            reference = cpu_step(reference);
+        }
+        compare(q, reference);
+        let y = dense(X, q, gpu);
+        compare(y, dense(X, reference, false));
+        let g = reverse(y, gpu);
+        compare(g, reverse(dense(X, reference, false), false));
+        println!("reload cuda={gpu} params={q:?} forward={y:?} gradients={g:?}");
+        return Ok(());
+    }
+    assert!(!supported(&[-1.], &[0.; 15]));
+    assert!(!supported(&X, &[-1.; 15]));
+    let mut malformed = HEADER.to_vec();
+    malformed.extend_from_slice(&[0; 60]);
+    assert!(decode(&malformed).is_ok());
+    malformed.extend_from_slice(&[1]);
+    assert!(decode(&malformed).is_err());
+    malformed.pop();
+    malformed[HEADER.len()..HEADER.len() + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(decode(&malformed).is_err());
+    malformed[12] = b'9';
+    assert_eq!(
+        decode(&malformed).unwrap_err(),
+        "incompatible model shape or format"
+    );
+    println!("seed=19 shapes=3x2,2x5,5 lr=0.03125 input={X:?} initial={p:?}");
     compare(reverse([0.; 15], gpu), [0.; 15]);
     compare(
         reverse([1.; 15], gpu),
@@ -84,8 +144,8 @@ fn main() {
     for step in 0..8 {
         let saved = dense(X, p, gpu);
         let grad = reverse(saved, gpu);
-        compare(saved, dense(X, p, false));
-        compare(grad, reverse(saved, false));
+        compare(saved, dense(X, reference, false));
+        compare(grad, reverse(dense(X, reference, false), false));
         for i in 0..15 {
             if step == 0 {
                 let mut a = p;
@@ -93,27 +153,23 @@ fn main() {
                 a[i] += 0.001;
                 b[i] -= 0.001;
                 let fd = (loss(dense(X, a, false)) - loss(dense(X, b, false))) / 0.002;
+                println!("lane={i} central_difference={fd} gradient={}", grad[i]);
                 assert!((fd - grad[i]).abs() <= 0.01 * grad[i].abs().max(1.));
             }
         }
         for i in 0..15 {
             p[i] -= 0.03125 * grad[i];
         }
+        reference = cpu_step(reference);
+        compare(p, reference);
+        println!("step={step} forward={saved:?} gradient={grad:?} updated={p:?}");
     }
-    let path = std::env::args().nth(1).unwrap();
-    fs::write(
-        &path,
-        p.into_iter().flat_map(f32::to_le_bytes).collect::<Vec<_>>(),
-    )
-    .unwrap();
-    let bytes = fs::read(path).unwrap();
-    assert_eq!(bytes.len(), 60);
-    let q =
-        std::array::from_fn(|i| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap()));
-    assert_eq!(p, q);
-    let y = dense(X, q, gpu);
-    compare(y, dense(X, p, false));
-    compare(reverse(y, gpu), reverse(dense(X, p, false), false));
-    assert!(loss(y) < before);
-    println!("cuda={gpu} loss {before} -> {}", loss(y));
+    let after = loss(dense(X, p, gpu));
+    assert!(before.is_finite() && after.is_finite() && after < before);
+    let mut bytes = HEADER.to_vec();
+    bytes.extend(p.into_iter().flat_map(f32::to_le_bytes));
+    assert_eq!(decode(&bytes)?, p);
+    fs::write(path, bytes).map_err(|e| e.to_string())?;
+    println!("cuda={gpu} loss {before} -> {after}");
+    Ok(())
 }

@@ -5,6 +5,10 @@ w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
 vy=target/debug/veyra
 
+rustc --edition=2021 --test "$d/compare.rs" -o "$w/comparison"
+"$w/comparison"
+rustc --edition=2021 "$d/compare.rs" -o "$w/compare"
+"$d/test-archives" "$w/compare"
 rustc --edition=2021 --test "$d/bench.rs" -o "$w/test"
 "$w/test"
 rustc --edition=2021 -O --emit=obj "$d/bench.rs" -o "$w/bench.o"

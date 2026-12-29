@@ -27,6 +27,64 @@ fn restricted_lowering() {
     assert!(!admits(&src.replace("x + y", "x - y")));
     assert!(!admits(&src.replace("== 0u32", "== 1u32")));
 }
+fn audit(name: &str, input: &[u32], output: &[u32]) -> Result<(), String> {
+    let mut first = None;
+    let mut max = 0f64;
+    let mut expected = vec![];
+    match (name, input.len(), output.len()) {
+        ("add", 262, 131) => {
+            for (i, &word) in output.iter().enumerate() {
+                let want = input[i].wrapping_add(input[i + 131]);
+                expected.push(want);
+                max = max.max(word.abs_diff(want) as f64);
+                if word != want {
+                    first.get_or_insert(i);
+                }
+            }
+        }
+        ("linear", 21, 15) => {
+            let x = |i: usize| f32::from_bits(input[i]);
+            for (i, &word) in output.iter().enumerate() {
+                let (r, c) = (i / 5, i % 5);
+                let z = x(2 * r) * x(6 + c) + x(2 * r + 1) * x(11 + c) + x(16 + c);
+                let want = z.max(0.);
+                expected.push(want.to_bits());
+                let got = f32::from_bits(word);
+                let err = (got - want).abs();
+                let finite = z.is_finite() && got.is_finite();
+                max = if finite {
+                    max.max(err as f64)
+                } else {
+                    f64::INFINITY
+                };
+                if !finite || err > 1e-5 + 1e-5 * want.abs() {
+                    first.get_or_insert(i);
+                }
+            }
+        }
+        _ => return Err("unsupported kernel or shape".into()),
+    }
+    eprintln!("kernel=vy_{name} input_words={input:?} expected_words={expected:?} actual_words={output:?} max_error={max} first_mismatch={first:?}");
+    if let Some(i) = first {
+        return Err(format!("{name} mismatch at {i}"));
+    }
+    Ok(())
+}
+#[test]
+fn lane_audit() {
+    let input = [u32::MAX; 262];
+    let mut out = [u32::MAX - 1; 131];
+    assert!(audit("add", &input, &out).is_ok());
+    out[130] = 1;
+    assert_eq!(
+        audit("add", &input, &out).unwrap_err(),
+        "add mismatch at 130"
+    );
+    assert!(audit("add", &[1, 2], &[3]).is_err());
+    assert!(audit("linear", &[0; 21], &[f32::NAN.to_bits(); 15]).is_err());
+    assert!(audit("linear", &[0; 21], &[f32::INFINITY.to_bits(); 15]).is_err());
+    assert!(audit("linear", &[0; 21], &[1e-5f32.to_bits(); 15]).is_ok());
+}
 #[cfg(not(test))]
 mod cuda {
     use std::{
@@ -81,6 +139,7 @@ mod cuda {
             ("linear", 21) => (1, 15),
             _ => return Err("unsupported shape".into()),
         };
+        eprintln!("launch=vy_{name} blocks={blocks} block_size=64 stream=default guard_words=64");
         let mut host = input.to_vec();
         let end = input.len() + output;
         host.resize(end, 0x7fc00000);
@@ -104,30 +163,42 @@ mod cuda {
             );
             check(cuCtxCreate_v2(&mut context, 0, dev))?;
             let context_guard = Context(context);
-            check(cuModuleLoadData(&mut module, ptx.as_ptr().cast()))?;
-            check(cuModuleGetFunction(&mut f, module, symbol.as_ptr()))?;
-            check(cuMemAlloc_v2(&mut device, bytes))?;
-            check(cuMemcpyHtoD_v2(device, host.as_ptr().cast(), bytes))?;
-            let mut args = [std::ptr::addr_of_mut!(device).cast()];
-            check(cuLaunchKernel(
-                f,
-                blocks,
-                1,
-                1,
-                64,
-                1,
-                1,
-                0,
-                null_mut(),
-                args.as_mut_ptr(),
-                null_mut(),
-            ))?;
-            check(cuCtxSynchronize())?;
-            check(cuMemcpyDtoH_v2(host.as_mut_ptr().cast(), device, bytes))?;
+            let result = (|| -> Result<(), String> {
+                check(cuModuleLoadData(&mut module, ptx.as_ptr().cast()))?;
+                check(cuModuleGetFunction(&mut f, module, symbol.as_ptr()))?;
+                check(cuMemAlloc_v2(&mut device, bytes))?;
+                check(cuMemcpyHtoD_v2(device, host.as_ptr().cast(), bytes))?;
+                let mut args = [std::ptr::addr_of_mut!(device).cast()];
+                check(cuLaunchKernel(
+                    f,
+                    blocks,
+                    1,
+                    1,
+                    64,
+                    1,
+                    1,
+                    0,
+                    null_mut(),
+                    args.as_mut_ptr(),
+                    null_mut(),
+                ))?;
+                check(cuCtxSynchronize())?;
+                if std::env::var_os("VEYRA_TEST_CUDA_SYNC_FAILURE").is_some() {
+                    return Err("injected sync failure".into());
+                }
+                check(cuMemcpyDtoH_v2(host.as_mut_ptr().cast(), device, bytes))?;
+                Ok(())
+            })();
             let status = cuCtxDestroy_v2(context_guard.0);
             std::mem::forget(context_guard);
-            check(status)?;
-            eprintln!("{name} transferred {bytes} bytes each way, synchronized and destroyed context");
+            check(status).map_err(|err| format!("destroy failed: {err}, operation={result:?}"))?;
+            if result.is_err() {
+                eprintln!("destroyed context after failure");
+            }
+            result?;
+            eprintln!(
+                "{name} transferred {bytes} bytes each way, synchronized and destroyed context"
+            );
         }
         if &host[..input.len()] != input {
             return Err("input modified".into());
@@ -136,7 +207,9 @@ mod cuda {
             return Err("inactive tail modified".into());
         }
         host.truncate(end);
-        Ok(host.split_off(input.len()))
+        let observed = host.split_off(input.len());
+        super::audit(name, input, &observed)?;
+        Ok(observed)
     }
 }
 #[cfg(not(test))]
