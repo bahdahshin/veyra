@@ -16,3 +16,4 @@ rustc "${opts[@]}" checks/gpu-proof/export.rs -o "$work/device"
 sed 's/x + y/y + x/' "$src" > "$work/reversed.vy"
 if "$work/device" "$work/reversed.vy" "$ptx" 2>"$out/source-mutant.log"; then exit 1; fi
 grep -q 'unsupported source' "$out/source-mutant.log"
+"$work/typing" checks/bah-157/gate.vy > "$out/GateUnit.v"

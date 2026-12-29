@@ -22,7 +22,7 @@ fi
 printf "%s\n" "$revision" > "$out/revision"
 sha256sum Cargo.{toml,lock} rust-toolchain.toml src/*.rs src/evidence/*.rs \
     src/native/* proofs/*.v checks/bah-{168,197,208}/* examples/*.vy \
-    checks/gpu-proof/* checks/bah-109/{driver.rs,advance/adapter.rs,device.ptx,add.vy} \
+    checks/gpu-proof/* checks/bah-157/{gate.vy,train.rs} checks/bah-109/{driver.rs,advance/adapter.rs,device.ptx,add.vy} \
     target/debug/veyra "$(command -v coqc)" "$(command -v coqchk)" > "$out/inputs"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -55,6 +55,8 @@ done
     check Packing 2
     check GpuUnit 1
     check Device 3
+    check GateUnit 1
+    check Training 4
     check Wire 5
     check Controls 0
     check BufferCase 1
@@ -81,14 +83,15 @@ done
     # Independently reject text drift and an incorrect instruction graph.
     sed 's/\[%a5+44\]/[%a5+40]/' Device.v > WrongText.v
     sed 's/Guard 2 131/Guard 2 130/' Ptx.v > WrongGuard.v
-    for bad in WrongText WrongGuard; do
+    sed 's/partial 2 us/partial 1 us/g' Training.v > WrongTile.v
+    for bad in WrongText WrongGuard WrongTile; do
         rc=0
         timeout 120 coqc -q "$bad.v" >"$bad.log" 2>&1 || rc=$?
         test "$rc" = 1
         grep -q 'Unable to unify' "$bad.log"
     done
-    timeout 300 coqchk -silent Replay Core Wire Controls BufferCase Laws Typing Units Gpu Ptx Packing GpuUnit Device
+    timeout 300 coqchk -silent Replay Core Wire Controls BufferCase Laws Typing Units Gpu Ptx Packing GpuUnit Device GateUnit Training
 )
 sha256sum -c --quiet "$out/inputs"
 (cd "$out" && sha256sum revision inputs *.v *.vpc *.log > SHA256SUMS)
-echo 'Coq checked the replay model, two certificates, nine pure typing derivations and both PTX kernels.'
+echo 'Coq checked the replay model, two certificates, ten pure typing derivations and both PTX kernels.'

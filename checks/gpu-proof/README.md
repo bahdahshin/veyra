@@ -63,3 +63,18 @@ Controls reject a reversed source expression, a changed PTX weight offset
 and a shortened lane guard. For independent physical evidence follow
 [the CUDA procedure](../bah-156/README.md) and run the BAH-161 suite on
 a trusted GPU host.
+
+## BAH-157 reverse propagation
+
+[Training.v](../../proofs/Training.v) interprets the exported conditional
+from gate.vy for every incoming word and both activity flags. It proves
+the two dense launches select all three gradient rows and the padded
+bias row, for every output and pair of lane schedules. The unconditional
+equation retains the padding products, bias additions and ReLUs. Removing
+these operations requires the explicit zero identities and unchanged
+ReLU results in reverse_accumulation. A control moves the second tile
+from row two to row one and must fail in Coq.
+
+This result uses the device operand order. It does not prove the host
+iterator's floating-point reduction, tolerance comparison, bitwise native
+ABI agreement, differentiation of arbitrary programs or convergence.

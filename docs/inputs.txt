@@ -20,6 +20,7 @@
 100644 proofs/Packing.v
 100644 proofs/Ptx.v
 100644 proofs/Replay.v
+100644 proofs/Training.v
 100644 proofs/Typing.v
 100644 proofs/Wire.v
 100644 proofs/arithmetic.smt2
