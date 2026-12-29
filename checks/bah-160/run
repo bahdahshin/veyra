@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+vy=target/debug/veyra
+s="$work/s"
+export VEYRA_RUSTC="$work/forbidden" CALLS="$work/calls"
+printf '#!/bin/sh\ntouch "$CALLS"\nexit 90\n' > "$VEYRA_RUSTC"
+chmod +x "$VEYRA_RUSTC"
+echo 'fn main()->u32{1} proof law(x:u8){x<=255u8}' > "$s"
+"$vy" certify "$s" -o "$work/good"
+"$vy" replay "$s" "$work/good" >&2
+mkdir "$work/cache"
+for round in 1 2; do "$vy" check "$s" --replay-cache "$work/cache" >&2; done
+echo previous > "$work/prior"
+cp "$work/prior" "$work/out"
+reject(){
+  local status=0
+  "$vy" "$@" > "$work/stdout" 2> "$work/stderr" || status=$?
+  if [[ $status != 1 || -e $CALLS || -e $work/new ]]; then
+    printf 'wrong rejection %s: %s\n' "$status" "$*" >&2
+    exit 1
+  fi
+  cmp "$work/prior" "$work/out"
+}
+for bad in 'proof p(){' 'proof p(){if true{true}else{0}}' \
+ 'proof law(x:u8){x<255u8}' 'proof p(x:u8){x!=255u8 || 1/0==0}' \
+ 'proof p(x:u8,y:u8,z:bool){true}'; do
+  echo "fn main()->u32{1} $bad" > "$s"
+  reject check "$s"
+  reject check "$s" --json
+  reject check "$s" --json --hosted
+  reject check "$s" --json --freestanding
+  reject check "$s" --proof-json
+  reject check "$s" --replay-cache "$work/cache"
+  reject replay "$s" "$work/good"
+  reject certify "$s" -o "$work/new"
+  reject eval "$s"
+  reject run "$s"
+  for mode in emit-rust object build; do
+    reject "$mode" "$s" -o "$work/out"
+    reject "$mode" "$s" -o "$work/new"
+  done
+  reject emit-rust "$s" --freestanding -o "$work/out"
+done
+# Build a machine-readable open-claim inventory for reviewers.
+printf 'obligation\timplementation\tchecker\tdependencies\tpremises\tevidence\tgap\tsupplement\tstatus\n'
+awk 'BEGIN {OFS="\t";split("169 169 168 168 170 170 170 170 170 173 173",checks)}
+  NF!=7 || $1!="O" NR || $6!="test" {exit 1}
+  {print $1,$2,$3,$4,$5,$6,$7,checks[NR],"OPEN"}
+  END {if(NR!=11) exit 1}' checks/bah-164/matrix
+for check in 164 168 169 170 171 173; do
+  test -x "checks/bah-$check/run"
+done
