@@ -1,0 +1,55 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+source checks/llvm-env
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+v=target/debug/veyra
+export SOURCE_DATE_EPOCH=1 LC_ALL=C
+for side in a b; do
+ p=$t/$side
+ mkdir "$p"
+ cp examples/buffer.vy "$p/input.vy"
+ "$v" emit-llvm "$p/input.vy" -o "$p/input.ll"
+ "$v" object "$p/input.vy" --backend llvm -O2 -o "$p/input.o"
+ "$v" build "$p/input.vy" --backend llvm -O2 -o "$p/input"
+done
+for f in input.ll input.o input; do
+ cmp "$t/a/$f" "$t/b/$f"
+ sha256sum "$t/a/$f"
+done
+if [[ -z ${MEASURE_TO:-} ]]; then exit 0; fi
+timer=${GNU_TIME:-/usr/bin/time}
+mkdir "$MEASURE_TO"
+out="$MEASURE_TO/samples.tsv"
+printf 'workload\tbackend\trepetition\tbuild_ns\tpeak_kib\ttext_bytes\trun_ns\n' >"$out"
+for name in arithmetic division buffer function-choice; do
+ src=examples/$name.vy
+ "$v" eval "$src" >"$t/ref"
+ for i in {1..10}; do
+  order=(rust llvm)
+  if ((i%2)); then order=(llvm rust); fi
+  for backend in "${order[@]}"; do
+   flags=(--backend "$backend")
+   if [[ $backend == llvm ]]; then flags+=(-O2); fi
+   file=$t/$name-$backend-$i
+   start=$(date +%s%N)
+   "$timer" -o "$t/rss" -f %M "$v" build "$src" "${flags[@]}" -o "$file"
+   build=$(($(date +%s%N)-start))
+   start=$(date +%s%N)
+   "$file" >"$t/actual"
+   elapsed=$(($(date +%s%N)-start))
+   cmp "$t/ref" "$t/actual"
+   printf '%s\t%s\t%d\t%d\t%d\t%d\t%d\n' "$name" "$backend" "$i" "$build" "$(cat "$t/rss")" "$(size "$file" | awk 'NR==2{print $1}')" "$elapsed" >>"$out"
+  done
+ done
+done
+printf 'workload backend metric min median max\n' >"$MEASURE_TO/summary"
+for name in arithmetic division buffer function-choice; do
+ for backend in rust llvm; do
+  for col in 4 5 6 7; do
+   awk -v n="$name" -v b="$backend" -v c="$col" '$1==n && $2==b {print $c}' "$out" | sort -n |
+   awk -v label="$name $backend $(head -1 "$out"|cut -f"$col")" 'NR==1{lo=$1} NR==5{m=$1} NR==6{m=(m+$1)/2} END{if(NR!=10)exit 1; print label,lo,m,$1}' >>"$MEASURE_TO/summary"
+  done
+ done
+done

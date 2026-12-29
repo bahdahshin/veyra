@@ -1,0 +1,37 @@
+name: Native LLVM
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  independence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: ./dev build --offline --locked
+      - run: REQUIRE_ISOLATION=1 checks/bah-190/run
+  parity:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 20
+    env:
+      REQUIRE_LLVM: "1"
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git gcc libc6-dev llvm-19 binutils qemu-system-x86 seabios rustup
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain with Debian rustup
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal
+          rustup default "$channel"
+      - run: ./dev build --offline --locked
+      - shell: bash
+        run: |
+          for n in 182 183 185 186 187 188 189 191 192 193; do
+            checks/bah-$n/run
+          done
