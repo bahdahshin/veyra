@@ -11,7 +11,15 @@ checks/bah-168/run
 out=${1:-target/replay-proof}
 mkdir "$out"
 out=$(realpath "$out")
-git rev-parse HEAD > "$out/revision"
+# Actions supplies the tested merge SHA. Container ownership can prevent
+# Git from reading checkout metadata after the checkout step completes.
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+    revision=${GITHUB_SHA:?missing Actions revision}
+else
+    revision=$(git rev-parse HEAD)
+fi
+[[ $revision =~ ^[0-9a-f]{40}$ ]]
+printf "%s\n" "$revision" > "$out/revision"
 sha256sum Cargo.{toml,lock} rust-toolchain.toml src/*.rs src/evidence/*.rs \
     src/native/* proofs/*.v checks/bah-{168,208}/* examples/buffer.vy \
     target/debug/veyra "$(command -v coqc)" "$(command -v coqchk)" > "$out/inputs"
