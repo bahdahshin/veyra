@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(dirname "$0")
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+r=$w/evidence
+mkdir -p "$w/original" "$r/run"
+echo synthetic > "$w/original/Cargo.lock"
+scripts/recover-before capture "$w/original" "$r/source" synthetic
+echo 'H-TEST 2026-01-01 synthetic fixture private' > "$r/provenance"
+for f in toolchain flags compiler.o trace run/{target,environment,libraries,frames,state,proofs}; do
+    echo synthetic > "$r/$f"
+done
+awk '{print $1,"example 0x01 caller contract"}' checks/bah-130/advance/claims > "$r/mapping"
+digest=$(cd "$r"; export LC_ALL=C; find . -type f -print0 | sort -z | xargs -0 sha256sum -- | sha256sum)
+echo "${digest%% *}" > "$w/digest"
+if [[ $# == 1 ]]; then mkdir -- "$1"; cp -R "$w/." "$1"; exit; fi
+check() { "$d/intake" "$r" "${digest%% *}" >/dev/null; }
+reject() { if check 2>/dev/null; then exit 1; fi; }
+check
+ln -s trace "$r/link"
+reject
+unlink "$r/link"
+touch "$r/unlisted"
+reject
+unlink "$r/unlisted"
+for f in toolchain flags source/before/Cargo.lock trace compiler.o mapping provenance; do
+    cp "$r/$f" "$w/saved"
+    echo mutation >> "$r/$f"
+    reject
+    mv "$w/saved" "$r/$f"
+done
+unlink "$r/run/proofs"
+reject
