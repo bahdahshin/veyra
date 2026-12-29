@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(dirname "$0")
+# Any promotion requires a reviewed change to the gate and new evidence.
+audit() {
+    awk 'NR==FNR {wanted[$1]=1; next}
+        NF!=3 || !($1 in wanted) || $2!="blocked" || $3 !~ /^[a-z0-9-]+$/ {exit 1}
+        {delete wanted[$1]; count++}
+        END {if(count!=11 || length(wanted)) exit 1}' "$d/../bah-130/advance/claims" "$1"
+}
+audit "$d/status"
+for edit in '/^719 /d' 's/^719 /68 /' 's/blocked/verified/' 's/blocked/retired/'; do
+    if sed "$edit" "$d/status" | audit -; then exit 1; fi
+done
+cat "$d/status"
+echo "11 blocked, 0 verified, 0 contradicted, 0 retired"
