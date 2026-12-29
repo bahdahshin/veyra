@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Cheap production integration, also run on hosts without Coq.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+v=target/debug/veyra
+rustc --edition 2021 checks/bah-208/export.rs --extern veyra=target/debug/libveyra.rlib -o "$t/export"
+for src in examples/buffer.vy checks/bah-208/laws.vy; do
+    dir="$t/$(basename "$src")"
+    mkdir -p "$dir/cache"
+    "$v" certify "$src" -o "$dir/cert"
+    "$v" replay "$src" "$dir/cert"
+    for pass in miss hit; do
+        "$v" check "$src" --replay-cache "$dir/cache" | grep -F "\"cache\":\"$pass\""
+        cmp "$dir/cert" "$dir"/cache/*.vpc
+    done
+    "$t/export" "$src" "$dir/cert" > "$dir/Valid.v"
+    grep -q '^Theorem all_cases ' "$dir/Valid.v"
+    # Fail a cached hit on a trailing byte, even if the key still matches.
+    printf A >> "$dir"/cache/*.vpc
+    if "$v" check "$src" --replay-cache "$dir/cache" 2>"$dir/log"; then exit 1; fi
+    grep -q 'trailing certificate data' "$dir/log"
+done

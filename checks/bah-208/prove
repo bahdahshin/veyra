@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Mandatory formal job. All external tools must be installed before replay.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export LC_ALL=C
+root=$PWD
+coqc -v | grep 'version 8\.20\.1$'
+./dev build --offline --locked
+checks/bah-208/run
+checks/bah-168/run
+out=${1:-target/replay-proof}
+mkdir "$out"
+out=$(realpath "$out")
+git rev-parse HEAD > "$out/revision"
+sha256sum Cargo.{toml,lock} rust-toolchain.toml src/*.rs src/evidence/*.rs \
+    src/native/* proofs/*.v checks/bah-{168,208}/* examples/buffer.vy \
+    target/debug/veyra "$(command -v coqc)" "$(command -v coqchk)" > "$out/inputs"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+rustc --edition 2021 checks/bah-208/export.rs --extern veyra=target/debug/libveyra.rlib -o "$work/export"
+cp proofs/*.v "$out/"
+for fixture in BufferCase Laws; do
+    src=examples/buffer.vy
+    if [[ $fixture == Laws ]]; then src=checks/bah-208/laws.vy; fi
+    target/debug/veyra certify "$src" -o "$out/$fixture.vpc"
+    "$work/export" "$src" "$out/$fixture.vpc" > "$out/$fixture.v"
+done
+(
+    cd "$out"
+    check() {
+        timeout 120 coqc -q -w -abstract-large-number,-deprecated-syntactic-definition "$1.v" > "$1.log"
+        if [[ $2 != 0 ]]; then
+            test "$(grep -cx 'Closed under the global context' "$1.log")" = "$2"
+            if grep -q 'Axioms:' "$1.log"; then exit 1; fi
+        fi
+    }
+    if grep -nE "\b(Axiom[s]?|Admit|Admitted|admit|Parameter[s]?|Abort|Conjecture|Unsafe|native_cast_no_check|vm_cast_no_check|exact_no_check)\b|Unset (Guard|Positivity|Universe) Checking" ./*.v; then exit 1; fi
+    check Replay 8
+    check Core 5
+    check Wire 5
+    check Controls 0
+    check BufferCase 1
+    check Laws 1
+    # A mutated certificate must fail its actual computed equality,
+    # not just fail parsing, time out or have an unresolved dependency.
+    cp Laws.vpc mutated.vpc
+    printf "\\000\\000\\000\\000\\000\\000\\000\\000" | dd of=mutated.vpc bs=1 seek="$(( $(stat -c %s Laws.vpc) - 8 ))" conv=notrunc status=none
+    "$work/export" "$root/checks/bah-208/laws.vy" mutated.vpc > Mutant.v
+    if "$root/target/debug/veyra" replay "$root/checks/bah-208/laws.vy" mutated.vpc 2>rust-mutant.log; then exit 1; fi
+    grep -q "invalid case budget" rust-mutant.log
+    if cmp -s Mutant.v Laws.v; then exit 1; fi
+    rc=0
+    timeout 60 coqc -q Mutant.v >mutant.log 2>&1 || rc=$?
+    test "$rc" = 1
+    grep -qE 'Unable to unify.*(true.*false|false.*true)' mutant.log
+    timeout 300 coqchk -silent Replay Core Wire Controls BufferCase Laws
+)
+sha256sum -c --quiet "$out/inputs"
+(cd "$out" && sha256sum revision inputs *.v *.vpc *.log > SHA256SUMS)
+echo 'Coq checked the replay model and two exported certificates.'
