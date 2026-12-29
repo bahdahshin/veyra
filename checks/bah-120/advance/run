@@ -4,6 +4,9 @@ export LC_ALL=C
 d=$(dirname "$0")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+if [[ ${BOOT_BACKEND:-rust} == llvm ]]; then
+    target/debug/veyra object examples/freestanding.vy --backend llvm "${BOOT_LEVEL:--O0}" -o "$work/core.o"
+else
 target=x86_64-unknown-none
 if [[ ! -d $(rustc --target "$target" --print target-libdir) ]]; then
     echo 'SKIP bare-metal core (using host no_std for layout)' >&2
@@ -13,6 +16,7 @@ fi
 target/debug/veyra emit-rust examples/freestanding.vy --freestanding -o "$work/program.rs"
 rustc --edition 2021 --target "$target" -C panic=abort -C no-redzone=yes -C relocation-model=static -O \
     --crate-type=lib --emit=obj "$work/program.rs" -o "$work/core.o"
+fi
 expected=BSCT
 status=33
 guest=$d/guest.s
