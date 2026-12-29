@@ -1,0 +1,18 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+export BOOT_BACKEND=llvm REQUIRE_BOOT=1 VEYRA_RUSTC=/nonexistent
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+for BOOT_LEVEL in -O0 -O2; do
+ export BOOT_LEVEL
+ target/debug/veyra object examples/freestanding.vy --backend llvm "$BOOT_LEVEL" -o "$t/a.o"
+ test "$(nm -u "$t/a.o" | awk '{print $NF}')" = veyra_trap
+ test "$(nm "$t/a.o" | grep -c ' T vy_fn_')" = 5
+ readelf -h "$t/a.o" | grep 'REL (Relocatable file)'
+ echo 'fn copy(x:[u8;256])->[u8;256]{x}' >"$t/large.vy"
+ target/debug/veyra object "$t/large.vy" --backend llvm "$BOOT_LEVEL" -o "$t/b.o"
+ test -z "$(nm -u "$t/b.o")"
+ checks/bah-120/advance/run
+ checks/bah-120/advance/run --bad-canary
+done

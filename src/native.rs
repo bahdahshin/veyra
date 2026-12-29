@@ -118,7 +118,23 @@ pub(super) fn execute(
     let dir = Temporary::new().map_err(|e| e.to_string())?;
     let file = assemble(&dir.0, ir, mode, optimized, command == "emit-llvm")?;
     if command == "object" {
-        return Err("freestanding object checks pending".into());
+        let imports = Command::new("nm")
+            .args(["-u", "-P"])
+            .arg(&file)
+            .output()
+            .map_err(|e| format!("object symbol audit: {e}"))?;
+        if !imports.status.success()
+            || String::from_utf8_lossy(&imports.stdout)
+                .lines()
+                .any(|s| s.split_whitespace().next() != Some("veyra_trap"))
+        {
+            return Err(format!(
+                "unexpected freestanding imports: {}",
+                String::from_utf8_lossy(&imports.stdout)
+            ));
+        }
+        publish_to(&file, output.unwrap())?;
+        return Ok(0);
     }
     if command == "emit-llvm" {
         publish_to(&file, output.unwrap())?;
