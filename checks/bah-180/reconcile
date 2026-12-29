@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+[[ $# == 3 ]] || { echo "usage: reconcile ORIGINAL REVIEWED_DIGEST SECOND_REVIEW" >&2; exit 2; }
+checks/bah-165/intake "$1" "$2"
+[[ -s $1/run/witness && -f $1/run/witness && -s $3 && -f $3 && ! -L $3 && ! "$3" -ef "$1/run/witness" ]]
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+# Parse the actual instruction start and full encoding at each symbol offset.
+objdump -dw "$1/compiler.o" > "$w/dump"
+awk '
+function hex(s,  v,i,n) {
+    v=0
+    for (i=1; i<=length(s); i++) {
+        n=index("0123456789abcdef",substr(s,i,1))-1
+        if(n<0 || v>268435455) exit 1
+        v=v*16+n
+    }
+    return v
+}
+/^[0-9a-f]+ <.*>:$/ {
+    symbol=substr($2,2,length($2)-3)
+    if (seen[symbol]++) exit 1
+    start=hex($1)
+    next
+}
+symbol && $1 ~ /^[0-9a-f]+:$/ {
+    bytes=""
+    for(i=2; i<=NF && $i~/^[0-9a-f][0-9a-f]$/; i++) bytes=bytes $i
+    if(bytes!="") printf "%s 0x%x %s\n", symbol, hex(substr($1,1,length($1)-1))-start,bytes
+}' "$w/dump" > "$w/decoded"
+# A reviewer must supply a separate record anchored to the original object
+# and trace. The field references are reviewed offline, never interpreted.
+sha=$(sha256sum < "$1/compiler.o")
+trace=$(sha256sum < "$1/trace")
+awk -v object="${sha%% *}" -v trace="${trace%% *}" '
+FILENAME==ARGV[1] {mapping[$1]=$0;next}
+FILENAME==ARGV[2] {code[$1,$2]=$3;next}
+{
+    if (NF!=17 || !($1 in mapping) || seen[$1]++) exit 1
+    if (($1 " " $2 " " $3 " " $4 " " $5)!=mapping[$1]) exit 1
+    if ($6 != "historical" || $7 != object || $8 != trace) exit 1
+    if (!(($2,$3) in code) || ("b" $9)!=("b" code[$2,$3])) exit 1
+    for (i=4; i<=16; i++) if ($i=="-" || $i=="unresolved") exit 1
+    if ($17!="blocked" && $17!="supported" && $17!="contradicted") exit 1
+    count++
+}
+END {if(count!=11)exit 1}' "$1/mapping" "$w/decoded" "$1/run/witness"
+cmp -- "$1/run/witness" "$3"
+echo 'Witnesses match. All historical claims remain blocked pending semantic and provenance review.'

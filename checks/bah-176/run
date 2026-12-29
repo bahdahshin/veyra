@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+checks/bah-165/run "$w/test"
+r=$w/test/evidence
+printf '.text\n.globl fixture\nfixture: nop\nret\n' | as -o "$r/compiler.o"
+digest=$(cd "$r"; export LC_ALL=C; find . -type f -print0 | sort -z | xargs -0 sha256sum -- | sha256sum)
+for b in "$w/a" "$w/b"; do
+    mkdir "$b"
+    scripts/recover-before restore "$r/source" "$b/before"
+    cp -R "$r"/{toolchain,flags,compiler.o,run} "$b"
+done
+compare() { checks/bah-176/compare "$r" "${digest%% *}" "$w/a" "$w/b" "$w/$1"; }
+compare success
+for f in flags toolchain compiler.o before/Cargo.lock run/libraries; do
+    cp "$w/a/$f" "$w/save"
+    echo changed >> "$w/a/$f"
+    if compare "${f##*/}" >/dev/null 2>&1; then exit 1; fi
+    mv "$w/save" "$w/a/$f"
+done
+test -s "$w/compiler.o/3.bytes"
