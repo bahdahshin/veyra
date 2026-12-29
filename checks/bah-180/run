@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(dirname "$0")
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+checks/bah-165/run "$w/test"
+r=$w/test/evidence
+printf '.text\n.globl example\nexample: nop\nret\n' | as -o "$r/compiler.o"
+sed -i 's/0x01/0x1/' "$r/mapping"
+sha=$(sha256sum < "$r/compiler.o")
+trace=$(sha256sum < "$r/trace")
+awk -v s="${sha%% *}" -v t="${trace%% *}" '{print $0,"historical",s,t,"c3 loc state live pred unwind proof libraries blocked"}' "$r/mapping" > "$w/control"
+check() {
+    local sum
+    sum=$(cd "$r"; export LC_ALL=C; find . -type f -print0 | sort -z | xargs -0 sha256sum -- | sha256sum)
+    "$d/reconcile" "$r" "${sum%% *}" "$w/reviewer"
+}
+cp "$w/control" "$r/run/witness"
+cp "$w/control" "$w/reviewer"
+check
+for edit in '/^719 /d' 's/^719 /68 /' 's/0x1/0x0/' 's/caller/other/' 's/ c3 / 90 /' 's/historical/current/' 's/ pred / - /'; do
+    sed "$edit" "$w/control" > "$r/run/witness"
+    cp "$r/run/witness" "$w/reviewer"
+    if check >/dev/null 2>&1; then exit 1; fi
+done
+cp "$w/control" "$r/run/witness"
+if check >/dev/null 2>&1; then exit 1; fi

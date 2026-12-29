@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+umask 077
+[[ $# == 5 ]] || { echo "usage: compare ORIGINAL DIGEST BUILD_A BUILD_B NEW_REPORT" >&2; exit 2; }
+checks/bah-165/intake "$1" "$2"
+[[ ! "$1" -ef "$3" && ! "$1" -ef "$4" && ! "$3" -ef "$4" ]]
+[[ ! "$1/compiler.o" -ef "$3/compiler.o" && ! "$1/compiler.o" -ef "$4/compiler.o" && ! "$3/compiler.o" -ef "$4/compiler.o" ]]
+mkdir -- "$5"
+report=$(realpath -- "$5")
+snapshot() (
+    [[ -d $1 && ! -L $1 ]]
+    cd -- "$1"
+    bad=$(find . ! -type f ! -type d -print -quit)
+    [[ -z $bad ]]
+    for f in compiler.o toolchain flags run/{environment,target,frames,libraries}; do
+        [[ -s $f && -f $f ]]
+    done
+    sha256sum compiler.o toolchain flags run/{environment,target,frames,libraries} > "$report/$2.inputs"
+    readelf -WhSsr --debug-dump=frames compiler.o > "$report/$2.elf"
+    objdump -drw compiler.o > "$report/$2.asm"
+)
+snapshot "$1" original
+failed=0
+for i in 3 4; do
+    snapshot "${!i}" "build-$i"
+    scripts/recover-before check "$1/source" "${!i}/before" > "$report/$i.source" || failed=1
+    cmp -- "$1/compiler.o" "${!i}/compiler.o" > "$report/$i.bytes" 2>&1 || failed=1
+    for kind in inputs elf asm; do
+        diff -u "$report/original.$kind" "$report/build-$i.$kind" > "$report/$i.$kind.diff" || failed=1
+    done
+done
+[[ $failed == 0 ]] || { echo "Differences retained in $report" >&2; exit 1; }
+echo 'Byte comparison passed. Provenance, independence and trace replay require separate review.'

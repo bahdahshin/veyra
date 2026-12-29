@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Review a static read-only working copy. Never source or execute its contents.
+set -euo pipefail
+export LC_ALL=C
+[[ $# == 2 && $2 =~ ^[a-f0-9]{64}$ && -d $1 && ! -L $1 ]]
+root=$(realpath -e -- "$1")
+bad=$(find "$root" ! -type d ! -type f -print -quit)
+[[ -z $bad ]]
+bad=$(find "$root" -type f -links +1 -print -quit)
+[[ -z $bad ]]
+(
+    cd "$root"
+    diff -u <(printf '%s\n' compiler.o flags mapping provenance run source toolchain trace) \
+        <(find . -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+    diff -u <(printf '%s\n' ORIGIN SHA256SUMS before) \
+        <(find source -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+    for f in provenance source/before/Cargo.lock run/{target,environment,libraries,frames,state,proofs}; do
+        [[ -f $f && -s $f ]] || { echo "Missing $f" >&2; exit 1; }
+    done
+    awk 'NR==1 && NF==5 && $1~/^H-[A-Z0-9-]+$/ && $2~/^[0-9]+-[0-9]+-[0-9]+$/ {ok=1}
+        END {exit !(NR==1 && ok)}' provenance
+    digest=$(find . -type f -print0 | sort -z | xargs -0 -r sha256sum -- | sha256sum)
+    [[ ${digest%% *} == "$2" ]] || { echo "External inventory mismatch" >&2; exit 1; }
+)
+checks/bah-141/inventory "$root"
