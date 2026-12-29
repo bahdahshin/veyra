@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+CARGO_PKG_VERSION=0.0.2 rustc --edition 2021 --crate-type lib --crate-name veyra --emit=mir src/lib.rs -o "$work/core"
+sed -n '/^fn lex(/,/^}/p' "$work/core" > "$work/lex"
+audit(){ awk -f checks/bah-171/ownership.awk "$1"; }
+audit "$work/lex"
+for change in 's/drop(_7)/drop(_39)/' 's/push(move _142/push(move _155/' 's/unwind: bb111/unwind: bb112/g' 's/move _7;/copy _7;/'; do
+    sed "$change" "$work/lex" > "$work/mutant"
+    if audit "$work/mutant" 2>/dev/null; then exit 1; fi
+done
