@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+umask 077
+[[ $# == 2 && -f $1 && ! -e $2 && ! -L $2 ]]
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+awk '
+function fail(reason) { print "line", NR, reason > "/dev/stderr"; bad=1; exit 1 }
+function score(x) { return x=="pass" || x=="fail" }
+function number(x) { return x~/^(0|[1-9][0-9]*)$/ && x<=999 }
+NF!=17 { fail("fields") }
+{
+    if ($1!~/^P[A-Z0-9]+$/ || length($1)!=9) fail("code")
+    if ($2!~/^(predict|edit|repair)$/ || $3!~/^(before|after)$/) fail("task or round")
+    if (seen[$1,$2,$3]++) fail("duplicate")
+    if (!($1 in order)) {
+        if ($3!="before") fail("missing first visit")
+        people++
+        order[$1]=(people%2 ? "AB" : "BA")
+    }
+    if ($4!=order[$1]) fail("presentation order")
+    if ($3=="after" && !(($1,$2,"before") in seen)) fail("missing baseline")
+    if (!score($5) || !score($7)) fail("attempt or result")
+    if ($2=="predict") {
+        if ($6!="-" || $8!="-") fail("prediction")
+    } else {
+        if (!score($6) || !score($8)) fail("compilation or proof")
+        if ($6=="fail" && ($7=="pass" || $8=="pass")) fail("failed build")
+    }
+    if ($2=="repair" ? !score($9) : $9!="-") fail("diagnostic")
+    if (!number($10) || $10>300 || !number($11) || !number($12) ||
+        $13!~/^[01]$/ || $13>$12) fail("timing or assistance")
+    if ($14!~/^(-|width|binding|proof|branch|buffer|call|diagnostic|placement|other)$/) fail("hesitation")
+    for (i=15;i<=17;i++) {
+        if ($2=="predict" && $3=="before" ? !score($i) : $i!="-") fail("paired reading")
+    }
+    result=($6=="fail" || $7=="fail" || $8=="fail" || $9=="fail" ? "fail" : "pass")
+    if ($5!=result && !$11) fail("change without retry")
+    print $1, $2, $3, result, $14
+}
+END {
+    if (bad) exit 1
+    if (people<3) fail("minimum sample")
+    for (id in order)
+        if (!((id,"predict","before") in seen) || !((id,"edit","before") in seen) ||
+            !((id,"repair","before") in seen)) fail("incomplete visit")
+}' < "$1" > "$w/rows"
+set -C
+cat "$w/rows" > "$2"
