@@ -18,5 +18,13 @@ fi
 nvidia-smi --query-gpu=name,driver_version --format=csv
 GPU_REQUIRED=1 checks/bah-109/run
 rustc "${opts[@]}" -C link-arg=-l:libcuda.so.1 -o "$work/consumer"
+if VEYRA_TEST_CUDA_SYNC_FAILURE=1 "$work/consumer" "$TENSOR" "$work/rejected" >"$work/failure" 2>&1; then
+    echo "injected sync failure accepted" >&2
+    exit 1
+fi
+cat "$work/failure"
+grep -Fxq 'destroyed context after failure' "$work/failure"
+grep -Fq 'injected sync failure' "$work/failure"
+test ! -e "$work/rejected"
 "$work/consumer" "$TENSOR" "$work/output"
 "$work/producer" check "$work/output"

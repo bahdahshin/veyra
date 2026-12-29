@@ -14,7 +14,13 @@ mod kernel {
     include!(concat!(env!("BASE"), "/checks/bah-109/driver.rs"));
     #[cfg(not(test))]
     pub fn dense(words: &[u32]) -> Result<Vec<u32>, String> {
-        cuda::execute("linear", words)
+        assert!(cuda::execute("linear", &[1]).is_err());
+        assert!(cuda::execute("unknown", words).is_err());
+        let first = cuda::execute("linear", words)?;
+        for _ in 0..3 {
+            assert_eq!(first, cuda::execute("linear", words)?);
+        }
+        Ok(first)
     }
 }
 #[cfg(not(test))]
