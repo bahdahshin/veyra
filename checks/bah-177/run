@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(dirname "$0")
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+for pair in P00000001:AB P00000002:BA P00000003:AB; do
+    id=${pair%:*}
+    order=${pair#*:}
+    echo "$id predict before $order pass - pass - - 20 0 0 0 - pass fail pass"
+    echo "$id edit before $order pass pass pass pass - 90 0 0 0 - - - -"
+    echo "$id repair before $order fail pass pass fail pass 150 1 1 1 width - - -"
+done > "$w/input"
+if [[ $# == 1 ]]; then set -C; cat "$w/input" > "$1"; exit; fi
+"$d/score" "$w/input" "$w/rows"
+test "$(grep -c 'repair before fail width' "$w/rows")" = 3
+for edit in '2d' '1p' 's/BA/AB/' 's/150/301/' 's/1 1 1/1 0 1/' 's/width/unknown/'; do
+    sed "$edit" "$w/input" > "$w/malformed"
+    if "$d/score" "$w/malformed" "$w/output" 2>/dev/null; then exit 1; fi
+    test ! -e "$w/output"
+done
