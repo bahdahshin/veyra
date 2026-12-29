@@ -1,0 +1,10 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+source checks/llvm-env
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+target/debug/veyra emit-llvm checks/bah-183/control.vy -o "$t/control.ll"
+grep -q 'phi i1' "$t/control.ll"
+grep -q 'phi i32' "$t/control.ll"
+if grep -q 'erased' "$t/control.ll"; then exit 1; fi

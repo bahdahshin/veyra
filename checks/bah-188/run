@@ -1,6 +1,7 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/../.."
+source checks/llvm-env
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 export VEYRA_RUSTC=/nonexistent
