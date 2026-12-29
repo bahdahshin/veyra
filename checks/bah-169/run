@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp src/{lib,backend}.rs "$work"
+cat checks/bah-169/types.rs >> "$work/lib.rs"
+CARGO_PKG_VERSION=0.0.2 rustc --edition 2021 "$work/lib.rs" -o "$work/audit"
+"$work/audit" examples/*.vy "$@"
+printf '\377' > "$work/bad"
+if target/debug/veyra check "$work/bad"; then exit 1; fi
