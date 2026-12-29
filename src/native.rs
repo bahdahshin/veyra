@@ -105,9 +105,8 @@ fn assemble(
     )?;
     Ok(obj)
 }
-fn lower(_: &Program, _: Mode) -> Result<String, String> {
-    Err("LLVM lowering unavailable".into())
-}
+mod ir;
+use ir::lower;
 pub(super) fn execute(
     program: &Program,
     mode: Mode,
@@ -118,10 +117,43 @@ pub(super) fn execute(
     let ir = lower(program, mode)?;
     let dir = Temporary::new().map_err(|e| e.to_string())?;
     let file = assemble(&dir.0, ir, mode, optimized, command == "emit-llvm")?;
-    if command != "emit-llvm" {
-        return Err("native execution unavailable".into());
+    if command == "object" {
+        let imports = Command::new("nm")
+            .args(["-u", "-P"])
+            .arg(&file)
+            .output()
+            .map_err(|e| format!("object symbol audit: {e}"))?;
+        if !imports.status.success()
+            || String::from_utf8_lossy(&imports.stdout)
+                .lines()
+                .any(|s| s.split_whitespace().next() != Some("veyra_trap"))
+        {
+            return Err(format!(
+                "unexpected freestanding imports: {}",
+                String::from_utf8_lossy(&imports.stdout)
+            ));
+        }
+        publish_to(&file, output.unwrap())?;
+        return Ok(0);
     }
-    publish_to(&file, output.unwrap())?;
+    if command == "emit-llvm" {
+        publish_to(&file, output.unwrap())?;
+        return Ok(0);
+    }
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return Err("LLVM hosted builds require Linux x86-64".into());
+    }
+    let exe = dir.0.join("program");
+    phase(
+        Command::new("cc").arg("-pie").arg(file).arg("-o").arg(&exe),
+        "hosted link",
+    )?;
+    if let Some(out) = output {
+        publish_to(&exe, out)?
+    } else {
+        let status = Command::new(exe).status().map_err(|e| e.to_string())?;
+        return Ok(status.code().unwrap_or(1).clamp(0, 255) as u8);
+    }
     Ok(0)
 }
 

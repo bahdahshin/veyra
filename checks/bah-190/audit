@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+for tool in rustc cargo rustup; do
+ if command -v "$tool"; then exit 1; fi
+done
+export VEYRA_RUSTC=/forbidden/rustc
+forbidden(){ grep -Eq '/(rustc|cargo|rustup)"|\.rs"|\.rlib"|libstd-.*\.so|rustlib/' "$1"; }
+echo 'execve("/forbidden/rustc", ...)' >control
+forbidden control
+trace(){
+ strace -f -o trace -e trace=%file,%process ./veyra "$@" >&2
+ if forbidden trace; then echo "Rust dependency detected" >&2; exit 1; fi
+ grep -q 'execve(.*llc-19"' trace
+}
+trace build buffer.vy -o app --backend llvm -O2
+trace object freestanding.vy -o embed.o --backend llvm
+readelf -hd app >&2
+nm -u embed.o >&2
+test "$(./app)" = 31
+cat app
