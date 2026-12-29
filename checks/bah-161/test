@@ -11,6 +11,8 @@ cat >"$w/log" <<'LOG'
 CUDA device 0: synthetic test
 linear transferred 400 bytes each way, synchronized and destroyed context
 cuda=true loss 1 -> 0
+reload cuda=true CPU fixture
+reload cuda=true GPU fixture
 LOG
 ./accept 157 "$w/log"
 echo "SKIP CUDA" >>"$w/log"

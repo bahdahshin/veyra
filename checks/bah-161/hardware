@@ -7,6 +7,7 @@ revision=$(git rev-parse HEAD)
 [[ $revision == "${GITHUB_SHA:-$revision}" ]]
 git diff --exit-code HEAD
 printf 'commit=%s\nRUSTFLAGS=%s\n' "$revision" "${RUSTFLAGS:-}" >"$out/environment"
+sha256sum checks/bah-{115/advance,158}/{run,bench.rs} checks/bah-158/stats.rs >"$out/benchmark.sha256"
 rustc -vV | tee "$out/rustc"
 grep -Fx "release: $(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" "$out/rustc"
 ./dev build --locked --offline
@@ -22,6 +23,7 @@ nvidia-smi --query-gpu="$query" --format=csv >"$out/telemetry.csv"
 nvidia-smi --query-gpu="$query" --format=csv,noheader -lms 200 >>"$out/telemetry.csv" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+printf '%s\n' "${GITHUB_RUN_ID:-local-$(cat /proc/sys/kernel/random/uuid)}" >"$out/run-id"
 checks/bah-161/run "$out/suites"
 kill -0 "$pid"
 nvidia-smi --query-gpu="$query" --format=csv,noheader >>"$out/telemetry.csv"
