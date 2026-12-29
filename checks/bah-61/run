@@ -7,7 +7,7 @@ export LC_ALL=C
 mkdir "$work/candidate"
 d=$work/candidate
 printf 'commit=%s\n' "$(git rev-parse HEAD)" > "$d/provenance.txt"
-sha256sum Cargo.lock Cargo.toml rust-toolchain.toml src/*.rs src/evidence/*.rs \
+sha256sum Cargo.lock Cargo.toml rust-toolchain.toml src/*.rs src/evidence/*.rs src/native/* \
   scripts/check-* proofs/* examples/buffer.vy > "$d/inputs.sha256"
 for f in veyra buffer.vpc arithmetic.log cursor.log indexing.log replay.log representation.log tuples.log; do echo fixture > "$d/$f"; done
 hash() { (cd "$d" && sha256sum veyra provenance.txt buffer.vpc inputs.sha256 *.log > SHA256SUMS); }
