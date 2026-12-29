@@ -1,4 +1,5 @@
 100644 .github/workflows/cuda.yml
+100644 .github/workflows/native.yml
 100644 .github/workflows/tests.yml
 100644 Cargo.lock
 100644 Cargo.toml
