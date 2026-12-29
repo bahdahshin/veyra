@@ -26,6 +26,16 @@ struct Builder {
     block: String,
 }
 impl Builder {
+    fn message(&mut self, func: &str, text: &str) {
+        let name = self.fresh();
+        let n = text.len();
+        let bytes = text
+            .bytes()
+            .map(|b| format!("\\{b:02X}"))
+            .collect::<String>();
+        self.globals += &format!("@{name} = private constant [{n} x i8] c\"{bytes}\"\n");
+        self.line(&format!("call void @{func}(ptr @{name}, i64 {n})"))
+    }
     fn fresh(&mut self) -> String {
         self.next += 1;
         format!("v{}", self.next)
@@ -54,8 +64,7 @@ impl Builder {
                 .map_err(|_| "trap coordinates exceed u32")?;
             self.line(&format!("call void @veyra_trap(i32 {line}, i32 {col})"))
         } else {
-            self.code += &format!("  ; {line}:{col}: {reason}\n");
-            self.line("call void @llvm.trap()")
+            self.message("fatal", &format!("veyra runtime: {line}:{col}: {reason}\n"))
         }
         self.line("unreachable");
         self.label(&pass);
@@ -163,11 +172,9 @@ impl Builder {
                 self.val(format!("load i8, ptr {addr}, align 1"))
             }
             Kind::Call(f, args) => self.call(f, args, env, inferred(e))?,
-            _ => {
-                return Err(format!(
-                    "{}:{}: unsupported LLVM expression",
-                    e.token.line, e.token.column
-                ))
+            Kind::Print(text) => {
+                self.message("output", text);
+                String::new()
             }
         })
     }
@@ -320,12 +327,21 @@ pub(super) fn lower(p: &Program, mode: Mode) -> Emit {
     };
     let mut b=Builder{mode,code:String::new(),next:0,block:String::new(),globals:format!("source_filename = \"veyra\"\ntarget datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128\"\ntarget triple = \"{target}\"\n")};
     b.globals += if mode == Mode::Hosted {
-        "declare void @llvm.trap()\n"
+        include_str!("runtime.ll")
     } else {
         "declare void @veyra_trap(i32, i32) noreturn nounwind\n"
     };
     for d in p.defs.iter().filter(|d| !d.proof) {
         b.definition(d)?
+    }
+    if mode == Mode::Hosted {
+        b.code += "define i32 @main() {\n  call ptr @signal(i32 13, ptr inttoptr (i64 1 to ptr))\n";
+        b.code += if p.entry().map_err(|e| e.to_string())?.result == Type::Unit {
+            "  call void @vy_fn_main()\n"
+        } else {
+            "  %x = call i32 @vy_fn_main()\n  call void @decimal(i32 %x)\n"
+        };
+        b.code += "  ret i32 0\n}\n";
     }
     Ok(b.globals + &b.code)
 }
