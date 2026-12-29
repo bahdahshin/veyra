@@ -28,6 +28,6 @@ jobs:
       - run: ./dev build --offline --locked
       - shell: bash
         run: |
-          for n in 182 183 185 186 187 188 189 191; do
+          for n in 182 183 185 186 187 188 189 191 192; do
             checks/bah-$n/run
           done
