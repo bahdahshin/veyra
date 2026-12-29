@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# The repository-wide runner has no hardware or output directory.
+if [[ $# == 0 && ${GPU_REQUIRED:-0} != 1 ]]; then
+    echo "Checking verdict parser only. No device evidence."
+    exec checks/bah-161/test
+fi
 : "${1:?supply a new evidence directory}"
 [[ ${GPU_REQUIRED:-} == 1 ]] || { echo "GPU_REQUIRED=1 is mandatory" >&2; exit 2; }
 mkdir "$1"
