@@ -140,6 +140,28 @@ impl Builder {
                 }
                 self.val(format!("{instr} {t} {a}, {b}"))
             }
+            Kind::Buffer(items) => {
+                let mut v = String::from("zeroinitializer");
+                for (i, item) in items.iter().enumerate() {
+                    let x = self.expr(item, env)?;
+                    v = self.val(format!("insertvalue {} {v}, i8 {x}, {i}", ty(inferred(e))));
+                }
+                v
+            }
+            Kind::Call(f, args) if matches!(&f.kind,Kind::Name(n) if n=="get") => {
+                let Type::Buffer(n) = inferred(&args[0]) else {
+                    return Err("invalid buffer type".into());
+                };
+                let buf = self.expr(&args[0], env)?;
+                let index = self.expr(&args[1], env)?;
+                let bad = self.val(format!("icmp uge i32 {index}, {n}"));
+                self.guard(bad, e, "buffer index out of bounds")?;
+                let slot = self.val(format!("alloca [{n} x i8], align 1"));
+                self.line(&format!("store [{n} x i8] {buf}, ptr {slot}, align 1"));
+                let offset = self.val(format!("zext i32 {index} to i64"));
+                let addr = self.val(format!("getelementptr i8, ptr {slot}, i64 {offset}"));
+                self.val(format!("load i8, ptr {addr}, align 1"))
+            }
             _ => {
                 return Err(format!(
                     "{}:{}: unsupported LLVM expression",
