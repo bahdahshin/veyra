@@ -16,6 +16,9 @@
 100644 grammar/program.ebnf
 100644 proofs/Controls.v
 100644 proofs/Core.v
+100644 proofs/Gpu.v
+100644 proofs/Packing.v
+100644 proofs/Ptx.v
 100644 proofs/Replay.v
 100644 proofs/Typing.v
 100644 proofs/Wire.v

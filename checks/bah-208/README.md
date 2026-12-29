@@ -65,3 +65,5 @@ not a machine proof of Rust stack or heap safety. Cache uniqueness assumes
 the same source, bounds and declarations. It does not prove cache I/O or
 freshness. Independent review, frontend refinement, native generation,
 publication and execution remain separate obligations under BAH-160.
+
+The [GPU proof guide](../gpu-proof/README.md) describes the fixed PTX kernels checked in this job.

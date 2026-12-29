@@ -22,12 +22,14 @@ fi
 printf "%s\n" "$revision" > "$out/revision"
 sha256sum Cargo.{toml,lock} rust-toolchain.toml src/*.rs src/evidence/*.rs \
     src/native/* proofs/*.v checks/bah-{168,197,208}/* examples/*.vy \
+    checks/gpu-proof/* checks/bah-109/{driver.rs,advance/adapter.rs,device.ptx,add.vy} \
     target/debug/veyra "$(command -v coqc)" "$(command -v coqchk)" > "$out/inputs"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 rustc --edition 2021 checks/bah-208/export.rs --extern veyra=target/debug/libveyra.rlib -o "$work/export"
 cp proofs/*.v "$out/"
 checks/bah-197/run "$out/Units.v"
+checks/gpu-proof/export "$out"
 for fixture in BufferCase Laws; do
     src=examples/buffer.vy
     if [[ $fixture == Laws ]]; then src=checks/bah-208/laws.vy; fi
@@ -48,6 +50,11 @@ done
     check Typing 7
     check Units 8
     check Core 5
+    check Gpu 6
+    check Ptx 7
+    check Packing 2
+    check GpuUnit 1
+    check Device 3
     check Wire 5
     check Controls 0
     check BufferCase 1
@@ -71,8 +78,17 @@ done
     timeout 60 coqc -q WrongWidth.v >width-mutant.log 2>&1 || rc=$?
     test "$rc" = 1
     grep -q "Unable to unify" width-mutant.log
-    timeout 300 coqchk -silent Replay Core Wire Controls BufferCase Laws Typing Units
+    # Independently reject text drift and an incorrect instruction graph.
+    sed 's/\[%a5+44\]/[%a5+40]/' Device.v > WrongText.v
+    sed 's/Guard 2 131/Guard 2 130/' Ptx.v > WrongGuard.v
+    for bad in WrongText WrongGuard; do
+        rc=0
+        timeout 120 coqc -q "$bad.v" >"$bad.log" 2>&1 || rc=$?
+        test "$rc" = 1
+        grep -q 'Unable to unify' "$bad.log"
+    done
+    timeout 300 coqchk -silent Replay Core Wire Controls BufferCase Laws Typing Units Gpu Ptx Packing GpuUnit Device
 )
 sha256sum -c --quiet "$out/inputs"
 (cd "$out" && sha256sum revision inputs *.v *.vpc *.log > SHA256SUMS)
-echo 'Coq checked the replay model, two certificates and eight pure typing derivations.'
+echo 'Coq checked the replay model, two certificates, nine pure typing derivations and both PTX kernels.'
