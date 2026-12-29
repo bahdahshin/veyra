@@ -43,7 +43,7 @@ for pass in first second; do
         "${clean[@]}" "$bin" certify examples/buffer.vy -o buffer.vpc
         "${clean[@]}" "$bin" replay examples/buffer.vy buffer.vpc > replay.log
         if [[ $pass == first ]]; then
-            sha256sum Cargo.lock Cargo.toml rust-toolchain.toml src/*.rs src/evidence/*.rs \
+            sha256sum Cargo.lock Cargo.toml rust-toolchain.toml src/*.rs src/evidence/*.rs src/native/* \
                 scripts/check-* proofs/* examples/buffer.vy > inputs.sha256
             for suite in arithmetic indexing representation tuples cursor; do
                 echo "Checking $suite"
