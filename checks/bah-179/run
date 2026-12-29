@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+d=$(dirname "$0")
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+checks/bah-177/run "$w/input"
+echo 'repair width BAH-179 ownership-reviewed proofs-reviewed' > "$w/changes"
+report() { "$d/report" "$w/input" "$w/changes" > "$w/summary"; }
+if report; then exit 1; fi
+grep -q 'unresolved=3' "$w/summary"
+for p in P00000001:AB P00000002:BA P00000003:AB; do
+    echo "${p%:*} repair after ${p#*:} pass pass pass pass pass 80 0 0 0 - - - -"
+done >> "$w/input"
+sed -i '1,/repair before/{ /repair before/s/fail pass pass fail/pass pass pass pass/; }' "$w/input"
+sed -i '/^P00000001 repair after/s/pass pass pass pass/fail pass pass fail/' "$w/input"
+sed -i '/^P00000002 repair after/s/80/120/' "$w/input"
+sed -i '/^P00000003 repair after/s/80/90/' "$w/input"
+report
+grep -q 'improved=2 regressed=1 unchanged=0 unresolved=0' "$w/summary"
+grep -q 'repair after .*median-seconds=90' "$w/summary"
+if grep -q P000000 "$w/summary"; then exit 1; fi
+: > "$w/changes"
+if report; then exit 1; fi
+sed -i 's/width/-/' "$w/input"
+report
+grep -q 'recurring-categories=0' "$w/summary"

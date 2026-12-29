@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+umask 077
+[[ $# == 2 && -f $1 && -f $2 ]] || { echo "usage: report SESSION_DATA DECISIONS" >&2; exit 2; }
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+cp -- "$1" "$w/sessions"
+cp -- "$2" "$w/decisions"
+checks/bah-177/score "$w/sessions" "$w/rows"
+awk '
+function fail(reason) { print reason > "/dev/stderr"; bad=1; exit 1 }
+function median(k,  n,j,x,m) {
+    n=counts[k]
+    for (j=2;j<=n;j++) {
+        x=times[k,j]
+        for (m=j-1;m>0 && times[k,m]>x;m--) times[k,m+1]=times[k,m]
+        times[k,m+1]=x
+    }
+    return (times[k,int((n+1)/2)]+times[k,int((n+2)/2)])/2
+}
+FILENAME==ARGV[1] {
+    if (NF!=5 || $3!~/^BAH-[1-9][0-9]*$/ || $4!="ownership-reviewed" ||
+        $5!="proofs-reviewed" || changes[$1,$2]++) fail("invalid or duplicate change")
+    link[$1,$2]=$3
+    next
+}
+FILENAME==ARGV[2] {
+    score[$1,$2,$3]=$4
+    if ($3=="before" && $5!="-") {
+        freq[$2,$5]++
+        issue[$1,$2]=$5
+    }
+    next
+}
+{
+    k=$2 SUBSEP $3
+    counts[k]++
+    times[k,counts[k]]=$10+0
+    first[k]+=($5=="pass")
+    hints[k]+=$13
+    requests[k]+=$12
+    retries[k]+=$11
+    final[k]+=(score[$1,$2,$3]=="pass")
+    unaided[k]+=(score[$1,$2,$3]=="pass" && $13==0)
+    if ($2=="predict" && $3=="before") {
+        current+=($15=="pass")
+        proposed+=($16=="pass")
+        distinguish+=($17=="pass")
+        people++
+    }
+}
+END {
+    if(bad) exit 1
+    printf "paired-reading n=%d current=%d proposed=%d executable=%d\n", people,current,proposed,distinguish
+    for(k in counts) {
+        split(k,a,SUBSEP)
+        printf "%s %s n=%d first=%d unaided=%d final=%d median-seconds=%g hints-zero=%d hints-one=%d requests=%d retries=%d\n",a[1],a[2],counts[k],first[k],unaided[k],final[k],median(k),counts[k]-hints[k],hints[k],requests[k],retries[k]
+    }
+    for(key in changes) if(freq[key]<2) fail("decision without recurring code")
+    for(key in issue) {
+        split(key,p,SUBSEP)
+        k=p[2] SUBSEP issue[key]
+        if(freq[k]<2) continue
+        if(!((p[1],p[2],"after") in score)) {missing[k]++; continue}
+        before=score[p[1],p[2],"before"]
+        after=score[p[1],p[2],"after"]
+        if(before==after) same[k]++
+        else if(after=="pass") gains[k]++
+        else losses[k]++
+    }
+    for(k in freq) {
+        split(k,a,SUBSEP)
+        printf "difficulty %s %s n=%d\n",a[1],a[2],freq[k]
+        if(freq[k]<2) continue
+        repeated++
+        printf "retest %s %s change=%s improved=%d regressed=%d unchanged=%d unresolved=%d\n",a[1],a[2],(link[k]?link[k]:"missing"),gains[k],losses[k],same[k],missing[k]
+        if(missing[k] || !link[k]) unresolved++
+    }
+    printf "recurring-categories=%d\n",repeated
+    if(unresolved) exit 1
+}' "$w/decisions" "$w/rows" "$w/sessions" | sort
+unset STUDY_DIR
+STUDY_REQUIRED=1 OBSERVATIONS="$w/rows" checks/bah-159/run > "$w/validation" || {
+    echo 'Required observation validation failed' >&2
+    exit 1
+}
+echo 'Structural checks passed. Confirm consent, interpretation, revisions and deletion independently.'
