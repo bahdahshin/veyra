@@ -14,7 +14,7 @@ use veyra::{
 };
 
 fn usage() -> String {
-    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json]\n       veyra check FILE --json [--hosted|--freestanding]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE [--backend rust|llvm] [-O0|-O2]\n       veyra emit-llvm FILE -o IR [--freestanding]\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nVeyra programs are typechecked and verified before output.\nExperimental: veyra dense FILE (CPU tensor data only, no proofs)\nobject emits no_std native code; supply veyra_trap when embedding.\n")
+    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json]\n       veyra check FILE --json [--hosted|--freestanding]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE [--backend rust|llvm] [-O0|-O2]\n       veyra emit-llvm FILE -o IR [--freestanding]\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE [--backend rust|llvm] [-O0|-O2]\n       veyra object FILE -o OBJECT [--backend rust|llvm] [-O0|-O2]\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nVeyra programs are typechecked and verified before output.\nExperimental: veyra dense FILE (CPU tensor data only, no proofs)\nobject emits no_std native code; supply veyra_trap when embedding.\n")
 }
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Temporary(PathBuf);
@@ -104,6 +104,9 @@ fn compile(emission: Emission, output: &Path) -> Result<(), String> {
             String::from_utf8_lossy(&result.stderr)
         ));
     }
+    publish_to(&built, output)
+}
+fn publish_to(built: &Path, output: &Path) -> Result<(), String> {
     // Publish only a successful build, staging in the output directory for atomic rename.
     let parent = output
         .parent()
@@ -114,7 +117,7 @@ fn compile(emission: Emission, output: &Path) -> Result<(), String> {
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    publish(&built, &stage, output, std::thread::sleep)
+    publish(built, &stage, output, std::thread::sleep)
         .map_err(|e| format!("cannot publish output: {e}"))
 }
 
