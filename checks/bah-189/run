@@ -1,6 +1,8 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")/../.."
+source checks/llvm-env
+if ! command -v qemu-system-x86_64 >/dev/null; then echo "SKIP QEMU absent"; [[ ${REQUIRE_LLVM:-0} != 1 ]]; exit; fi
 export BOOT_BACKEND=llvm REQUIRE_BOOT=1 VEYRA_RUSTC=/nonexistent
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
