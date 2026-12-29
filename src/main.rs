@@ -1,5 +1,6 @@
 mod diagnostics;
 mod evidence;
+mod native;
 mod proof_feedback;
 use std::env;
 use std::fs::{self, OpenOptions};
@@ -13,7 +14,7 @@ use veyra::{
 };
 
 fn usage() -> String {
-    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json]\n       veyra check FILE --json [--hosted|--freestanding]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nVeyra programs are typechecked and verified before output.\nExperimental: veyra dense FILE (CPU tensor data only, no proofs)\nobject emits no_std native code; supply veyra_trap when embedding.\n")
+    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json]\n       veyra check FILE --json [--hosted|--freestanding]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE [--backend rust|llvm] [-O0|-O2]\n       veyra emit-llvm FILE -o IR [--freestanding]\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nVeyra programs are typechecked and verified before output.\nExperimental: veyra dense FILE (CPU tensor data only, no proofs)\nobject emits no_std native code; supply veyra_trap when embedding.\n")
 }
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Temporary(PathBuf);
@@ -241,7 +242,9 @@ fn run() -> Result<u8, String> {
         }
         let source = fs::read_to_string(&args[1]).map_err(|e| e.to_string())?;
         let output = tensor::lower(&source).map_err(|e| format!("{}: {e}", args[1]))?;
-        std::io::stdout().write_all(output.as_bytes()).map_err(|e| e.to_string())?;
+        std::io::stdout()
+            .write_all(output.as_bytes())
+            .map_err(|e| e.to_string())?;
         return Ok(0);
     }
     let source_path = Path::new(&args[1]);
@@ -278,9 +281,27 @@ fn run() -> Result<u8, String> {
     }
     let mut output = None;
     let mut free = false;
+    let mut backend_name = None;
+    let mut level = None;
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {
+            "--backend"
+                if i + 1 < args.len()
+                    && backend_name.is_none()
+                    && matches!(command.as_str(), "run" | "build" | "object") =>
+            {
+                backend_name = Some(match args[i + 1].as_str() {
+                    "llvm" => true,
+                    "rust" => false,
+                    _ => return Err("expected llvm or rust backend".into()),
+                });
+                i += 2;
+            }
+            "-O0" | "-O2" if level.is_none() => {
+                level = Some(args[i] == "-O2");
+                i += 1;
+            }
             "-o" | "--output" if i + 1 < args.len() => {
                 if output.is_some() {
                     return Err("output supplied twice".into());
@@ -288,7 +309,7 @@ fn run() -> Result<u8, String> {
                 output = Some(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
-            "--freestanding" => {
+            "--freestanding" if !free => {
                 free = true;
                 i += 1;
             }
@@ -303,12 +324,20 @@ fn run() -> Result<u8, String> {
     }
     if !matches!(
         command.as_str(),
-        "check" | "run" | "eval" | "build" | "object" | "emit-rust"
+        "check" | "run" | "eval" | "build" | "object" | "emit-rust" | "emit-llvm"
     ) {
         return Err(usage());
     }
-    let needs_output = matches!(command.as_str(), "build" | "object" | "emit-rust");
-    if needs_output != output.is_some() || free && command != "emit-rust" {
+    if level.is_some() && backend_name != Some(true) {
+        return Err("optimization flags require --backend llvm".into());
+    }
+    let needs_output = matches!(
+        command.as_str(),
+        "build" | "object" | "emit-rust" | "emit-llvm"
+    );
+    if needs_output != output.is_some()
+        || free && !matches!(command.as_str(), "emit-rust" | "emit-llvm")
+    {
         return Err(usage());
     }
     if let Some(out) = &output {
@@ -319,6 +348,21 @@ fn run() -> Result<u8, String> {
     let source =
         fs::read_to_string(source_path).map_err(|e| format!("{}: {e}", source_path.display()))?;
     let program = Program::load(&source).map_err(|e| diagnostic(source_path, &source, e))?;
+    if backend_name == Some(true) || command == "emit-llvm" {
+        let mode = if free || command == "object" {
+            Mode::Freestanding
+        } else {
+            Mode::Hosted
+        };
+        backend::validate(&program, mode).map_err(|e| diagnostic(source_path, &source, e))?;
+        return native::execute(
+            &program,
+            mode,
+            command,
+            output.as_deref(),
+            level.unwrap_or(false),
+        );
+    }
     match command.as_str() {
         "check" => {
             println!(

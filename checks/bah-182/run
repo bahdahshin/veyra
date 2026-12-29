@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+echo original >"$t/out"
+echo 'proof bad(){false} fn main()->u32{0}' >"$t/bad.vy"
+export VEYRA_RUSTC=/nonexistent VEYRA_LLVM_BIN=/nonexistent
+reject(){
+ if target/debug/veyra "$@" >"$t/stdout" 2>"$t/log"; then exit 1; fi
+ test "$(cat "$t/out")" = original
+}
+reject build "$t/bad.vy" --backend llvm -o "$t/out"
+grep -i 'counterexample\|proof.*fail' "$t/log"
+reject run examples/buffer.vy --backend llvm --backend rust
+reject build examples/buffer.vy -O2 -o "$t/out"
+reject emit-llvm examples/greeting.vy --freestanding -o "$t/out"
+grep 'freestanding objects' "$t/log"
+ln "$t/bad.vy" "$t/alias"
+reject emit-llvm "$t/bad.vy" -o "$t/alias"
+grep 'overwrite' "$t/log"
