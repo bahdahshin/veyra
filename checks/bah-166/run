@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+checks/bah-166/freeze "$w/packet"
+if checks/bah-166/freeze "$w/packet"; then exit 1; fi
+(cd "$w/packet" && sha256sum -c SHA256SUMS)
+echo altered >> "$w/packet/baseline/tasks.txt"
+if (cd "$w/packet" && sha256sum -c SHA256SUMS >/dev/null 2>&1); then exit 1; fi

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# CI must exercise the missing-participant gate without importing private rows.
+unset STUDY_DIR OBSERVATIONS
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+if STUDY_REQUIRED=1 checks/bah-159/run > "$w/log"; then exit 1; fi
+grep -Fx 'SKIP participant observations' "$w/log"
+echo 'Required mode rejects missing observations. No participant evidence.'
