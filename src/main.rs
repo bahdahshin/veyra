@@ -14,7 +14,7 @@ use veyra::{
 };
 
 fn usage() -> String {
-    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json]\n       veyra check FILE --json [--hosted|--freestanding]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE [--backend rust|llvm] [-O0|-O2]\n       veyra emit-llvm FILE -o IR [--freestanding]\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE\n       veyra object FILE -o OBJECT\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nVeyra programs are typechecked and verified before output.\nExperimental: veyra dense FILE (CPU tensor data only, no proofs)\nobject emits no_std native code; supply veyra_trap when embedding.\n")
+    format!("Veyra {VERSION}\nUsage: veyra --version\n       veyra check FILE [--proof-json]\n       veyra check FILE --json [--hosted|--freestanding]\n       veyra certify FILE -o NEW_CERTIFICATE\n       veyra replay FILE CERTIFICATE\n       veyra run FILE [--backend rust|llvm] [-O0|-O2]\n       veyra emit-llvm FILE -o IR [--freestanding]\n       veyra eval FILE  (pure reference evaluator; not the normal runtime)\n       veyra build FILE -o EXECUTABLE [--backend rust|llvm] [-O0|-O2]\n       veyra object FILE -o OBJECT [--backend rust|llvm] [-O0|-O2]\n       veyra emit-rust FILE -o SOURCE [--freestanding]\nVeyra programs are typechecked and verified before output.\nExperimental: veyra dense FILE (CPU tensor data only, no proofs)\nobject emits no_std native code; supply veyra_trap when embedding.\n")
 }
 static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Temporary(PathBuf);

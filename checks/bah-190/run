@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+if [[ ${REQUIRE_ISOLATION:-0} != 1 ]]; then echo "SKIP dedicated isolation job"; exit 0; fi
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+cp target/debug/veyra examples/{buffer,freestanding}.vy checks/bah-190/{audit,Dockerfile} "$t/"
+docker build -t veyra-independence:local "$t"
+docker run --rm --network none veyra-independence:local >"$t/app"
+docker run --rm -i --network none debian:trixie-slim sh -ec '
+ for x in rustc cargo llvm-as-19 llc-19; do if command -v "$x"; then exit 1; fi; done
+ cat >/tmp/app
+ chmod +x /tmp/app
+ /tmp/app
+' <"$t/app" >"$t/out"
+echo 31 | cmp - "$t/out"
