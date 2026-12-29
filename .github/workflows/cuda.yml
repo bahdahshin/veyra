@@ -1,19 +1,29 @@
-name: CUDA tensor interchange
+name: CUDA hardware validation
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   device:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.repository == 'bahdahshin/veyra'
     runs-on: [self-hosted, linux, x64, veyra-cuda]
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       GPU_REQUIRED: '1'
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: rustup toolchain install
-      - run: ./dev build --offline --locked
-      - run: checks/bah-156/run
+      - name: Build and require all three device suites
+        shell: bash
+        run: |
+          mkdir evidence
+          checks/bah-161/hardware evidence 2>&1 | tee evidence/runner.log
+      - name: Preserve raw results and failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuda-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30

@@ -24,6 +24,8 @@ mod gpu {
     const L: i32 = N * N;
     const BYTES: usize = L as usize * 4;
     extern "C" {
+        fn cudaRuntimeGetVersion(version: *mut i32) -> i32;
+        fn cudaDriverGetVersion(version: *mut i32) -> i32;
         fn cudaMalloc(p: *mut P, size: usize) -> i32;
         fn cudaFree(p: P) -> i32;
         fn cudaMemcpy(dst: *mut c_void, src: *const c_void, size: usize, kind: i32) -> i32;
@@ -79,6 +81,11 @@ mod gpu {
         // device arrays hold L f32 elements. Inputs live until synchronous copy
         // completion. Every batch uses the default stream and waits for completion.
         unsafe {
+            let (mut runtime, mut driver) = (0, 0);
+            ok(cudaRuntimeGetVersion(&mut runtime));
+            ok(cudaDriverGetVersion(&mut driver));
+            println!("runtime={runtime} driver_api={driver}");
+            assert_eq!(runtime / 1000, 12);
             let mut h = null_mut();
             ok(cublasCreate_v2(&mut h));
             let mut version = 0;

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+out=$(realpath "$1")
+[[ ${GPU_REQUIRED:-} == 1 ]]
+[[ $(uname -sm) == 'Linux x86_64' ]]
+revision=$(git rev-parse HEAD)
+[[ $revision == "${GITHUB_SHA:-$revision}" ]]
+git diff --exit-code HEAD
+printf 'commit=%s\nRUSTFLAGS=%s\n' "$revision" "${RUSTFLAGS:-}" >"$out/environment"
+rustc -vV | tee "$out/rustc"
+grep -Fx "release: $(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" "$out/rustc"
+./dev build --locked --offline
+checks/bah-161/test
+nvidia-smi --query-gpu=uuid,name,compute_cap,driver_version,memory.total --format=csv >"$out/device.csv"
+uuid=$(nvidia-smi --query-gpu=uuid --format=csv,noheader)
+[[ $uuid =~ ^GPU-[0-9a-fA-F-]+$ ]] || { echo "Require exactly one GPU"; exit 1; }
+export CUDA_VISIBLE_DEVICES="$uuid"
+cap=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader)
+[[ $cap =~ ^([0-9]+)\.[0-9]+$ && ${BASH_REMATCH[1]} -ge 7 ]]
+query=timestamp,uuid,clocks.sm,clocks.mem,utilization.gpu,memory.used
+nvidia-smi --query-gpu="$query" --format=csv >"$out/telemetry.csv"
+nvidia-smi --query-gpu="$query" --format=csv,noheader -lms 200 >>"$out/telemetry.csv" &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+checks/bah-161/run "$out/suites"
+kill -0 "$pid"
+nvidia-smi --query-gpu="$query" --format=csv,noheader >>"$out/telemetry.csv"
