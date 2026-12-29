@@ -105,9 +105,8 @@ fn assemble(
     )?;
     Ok(obj)
 }
-fn lower(_: &Program, _: Mode) -> Result<String, String> {
-    Err("LLVM lowering unavailable".into())
-}
+mod ir;
+use ir::lower;
 pub(super) fn execute(
     program: &Program,
     mode: Mode,
