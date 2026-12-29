@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+umask 077
+d=checks/bah-166
+[[ $# == 1 && ! -e $1 && ! -L $1 ]]
+git diff --quiet HEAD -- src Cargo.toml Cargo.lock rust-toolchain.toml
+./dev build --offline --locked
+unset OBSERVATIONS STUDY_REQUIRED
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+STUDY_DIR="$w/generated" checks/bah-159/run
+mkdir "$w/packet"
+p=$w/packet
+mkdir "$p"/{paired,baseline,private,alternate}
+cp checks/bah-112/explicit.txt "$p/paired/B.txt"
+sed 's/let total: u8 =/let total =/' "$p/paired/B.txt" > "$p/paired/A.txt"
+cp "$w/generated"/{current.vy,repair.vy,tasks.txt} "$p/baseline/"
+cp "$w/generated/typed.txt" checks/bah-163/README.md "$d/guide.md" "$p/private/"
+cp "$d/gallery.md" "$p/"
+for f in current.vy repair.vy tasks.txt; do
+    sed 's/x + 1/x + 2/;s/41/51/g;s/42/53/g;s/to 11/to 21/' "$p/baseline/$f" > "$p/alternate/$f"
+done
+vy=target/debug/veyra
+exercise() {
+    local dir=$1 original=$2 edited=$3 answer=$4
+    if "$vy" check "$dir/repair.vy" > "$w/error" 2>&1; then exit 1; fi
+    grep -q 'u8' "$w/error"
+    grep -q 'u32' "$w/error"
+    sed -E 's/x \+ ([12]) /x + \1u8 /' "$dir/repair.vy" | cmp - "$dir/current.vy"
+    sed "s/${original}u8/${edited}u8/" "$dir/current.vy" > "$w/edit.vy"
+    for file in "$dir/current.vy" "$w/edit.vy"; do
+        "$vy" certify "$file" -o "$w/proof"
+        "$vy" replay "$file" "$w/proof"
+        unlink "$w/proof"
+        [[ $("$vy" run "$file") == "$answer" ]]
+        answer=0
+    done
+}
+exercise "$p/baseline" 41 11 42
+exercise "$p/alternate" 51 21 53
+[[ $("$vy" run "$p/paired/A.txt") == 5 ]]
+{
+    git rev-parse HEAD
+    rustc -vV
+    "$vy" --version
+    sha256sum "$vy" "$d/freeze"
+} > "$p/private/build"
+(cd "$p"; find . -type f -print0 | sort -z | xargs -0 sha256sum --) > "$w/SHA256SUMS"
+mv "$w/SHA256SUMS" "$p/"
+mkdir -- "$1"
+cp -R "$p/." "$1/"
+(cd "$1" && sha256sum -c SHA256SUMS && sha256sum SHA256SUMS)
