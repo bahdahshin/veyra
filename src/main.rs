@@ -104,6 +104,9 @@ fn compile(emission: Emission, output: &Path) -> Result<(), String> {
             String::from_utf8_lossy(&result.stderr)
         ));
     }
+    publish_to(&built, output)
+}
+fn publish_to(built: &Path, output: &Path) -> Result<(), String> {
     // Publish only a successful build, staging in the output directory for atomic rename.
     let parent = output
         .parent()
@@ -114,7 +117,7 @@ fn compile(emission: Emission, output: &Path) -> Result<(), String> {
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    publish(&built, &stage, output, std::thread::sleep)
+    publish(built, &stage, output, std::thread::sleep)
         .map_err(|e| format!("cannot publish output: {e}"))
 }
 
