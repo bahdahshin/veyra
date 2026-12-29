@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export REAL=$(command -v rustc) MODE=build FAIL=no
+export VEYRA_RUSTC="$PWD/checks/bah-173/adapter"
+rustc -Vv | grep -Fx 'release: 1.100.1'
+rustc -Vv | grep -Fx 'host: x86_64-unknown-linux-gnu'
+fields=(source O{1..11} expected.rs linked)
+record(){
+    local profile=$1
+    local vy=target/$profile/veyra
+    export ROOT="$work/$profile"
+    mkdir "$ROOT"
+    cp examples/buffer.vy "$ROOT/source"
+    rustc --edition 2021 checks/bah-131/record.rs --extern veyra=target/"$profile"/libveyra.rlib -o "$work/record"
+    "$work/record" "$ROOT"
+    "$vy" certify "$ROOT/source" -o "$ROOT/O4"
+    "$vy" replay "$ROOT/source" "$ROOT/O4"
+    "$vy" emit-rust "$ROOT/source" -o "$ROOT/expected.rs"
+    cmp "$ROOT/O9" "$ROOT/expected.rs"
+    "$vy" build "$ROOT/source" -o "$ROOT/O10"
+    cmp "$ROOT/linked" "$ROOT/O10"
+    "$ROOT/O10" > "$ROOT/O11"
+    cmp "$ROOT/O3" "$ROOT/O11"
+    printf '31\n' | cmp - "$ROOT/O11"
+}
+./dev build --offline --locked
+./dev build --offline --locked --release
+record debug
+record release
+compare(){
+    for field in "${fields[@]}"; do
+        [[ -s $work/debug/$field && -s $work/release/$field ]] || return 1
+        cmp -s "$work/debug/$field" "$work/release/$field" || return 1
+    done
+}
+compare
+for f in "${fields[@]}"; do
+    mv "$work/release/$f" "$work/saved"
+    if compare; then exit 1; fi
+    { cat "$work/saved"; printf x; } > "$work/release/$f"
+    if compare; then exit 1; fi
+    mv "$work/saved" "$work/release/$f"
+done
+compare
+(cd "$work/debug" && sha256sum "${fields[@]}")

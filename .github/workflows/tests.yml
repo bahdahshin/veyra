@@ -242,3 +242,24 @@ jobs:
         with:
           name: boot-evidence
           path: boot.log
+
+  compiler-witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install
+          sudo apt-get update
+          sudo apt-get install -y z3 binutils
+      - name: Compare debug and optimized compiler witnesses
+        run: checks/bah-178/replay
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scoped-compiler-witness
+          path: target/compiler-replay
+          if-no-files-found: error
+          retention-days: 14
