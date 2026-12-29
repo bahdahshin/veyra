@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Synthetic policy controls only. Never publish these as device results.
+set -euo pipefail
+w=$(mktemp -d)
+trap 'rm -rf "$w"' EXIT
+mkdir -p "$w/a/suites"
+for field in benchmark.sha256 rustc run-id; do echo synthetic >"$w/a/$field"; done
+echo RUSTFLAGS= >"$w/a/environment"
+printf 'test\nGPU-test, synthetic\n' >"$w/a/device.csv"
+printf 'test\nnow, GPU-test, 1, 1, 0, 20 MiB\n' >"$w/a/telemetry.csv"
+printf 'suite\texit\tevidence\n156\t0\tpass\n157\t0\tpass\n158\t0\tpass\n' >"$w/a/suites/status.tsv"
+{
+    echo "model name test"
+    echo "synthetic  /lib/libblas.so.3"
+    echo "runtime=12000 driver_api=12000"
+    echo "cuBLAS=12000"
+    for op in upload matmul download reduce train end_to_end; do
+        echo "$op batch_ns=[10, 10, 10, 10, 10, 10, 10] median_ns=10 mad_ns=0 limit_ns=11 slow_control_ns=14"
+    done
+    echo device_used_after_training_bytes=1
+    echo validated_and_released=1
+} >"$w/a/suites/158.log"
+cp -r "$w/a" "$w/b"
+reject() {
+    if "$1" "$w/a" "$w/b" >"$w/log" 2>&1; then
+        echo "accepted invalid archive" >&2
+        exit 1
+    fi
+}
+reject "$1"
+echo second >"$w/b/run-id"
+"$1" "$w/a" "$w/b" >"$w/log"
+grep -q sampled_device_peak_mib=20 "$w/log"
+sed -i 's/^runtime=12000/runtime=12001/' "$w/b/suites/158.log"
+reject "$1"
+cp "$w/a/suites/158.log" "$w/b/suites/158.log"
+sed -i 's/pass/fail/' "$w/b/suites/status.tsv"
+reject "$1"
