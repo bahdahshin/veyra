@@ -5,6 +5,8 @@ under BAH-168. The model has proofs for arbitrary binder shapes, evaluation
 trees and candidate cost lists. The model-to-Rust connection is tested on
 production artifacts. Full implementation refinement remains open.
 
+See also [the pure typing derivations](../bah-197/README.md) checked by the same formal job.
+
 ## Reproduction
 
 Use x86-64 Linux, the repository Rust toolchain, GNU coreutils, Git and
@@ -63,3 +65,5 @@ not a machine proof of Rust stack or heap safety. Cache uniqueness assumes
 the same source, bounds and declarations. It does not prove cache I/O or
 freshness. Independent review, frontend refinement, native generation,
 publication and execution remain separate obligations under BAH-160.
+
+The [GPU proof guide](../gpu-proof/README.md) describes the fixed PTX kernels checked in this job.

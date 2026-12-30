@@ -8,7 +8,7 @@ requires an explicit inventory change. Review the diff before committing.
 | --- | --- |
 | Cargo files, toolchain pin, dev, veyra, src/ | Build and run the compiler, reference evaluator and verification code |
 | specs, examples/, tests/ | Design goals, source examples, conformance cases and Rust checks |
-| proofs/*.v and checks/bah-208 | [Coq replay theorems](../checks/bah-208/README.md), certificate export and independent kernel check |
+| proofs/*.v and checks/bah-197, checks/bah-208 | [Coq replay theorems](../checks/bah-208/README.md), certificate export and independent kernel check |
 | proofs/*.smt2 | Solver queries for arithmetic, tuples, indexing, representation and the cursor |
 | proofs/callers.awk and proofs/*.x86_64 | Extract caller evidence and compare against reviewed instruction and relocation fixtures |
 | scripts/ and .github/workflows/ | Drivers, release checks and CI entry points |

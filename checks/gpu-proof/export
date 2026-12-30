@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+out=${1:?proof directory}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+src=checks/bah-109/add.vy
+ptx=checks/bah-109/device.ptx
+# Force review of launch geometry, allocation and packing changes.
+sha256sum -c checks/gpu-proof/host.sha256
+opts=(--edition 2021 --extern veyra=target/debug/libveyra.rlib)
+rustc "${opts[@]}" checks/bah-197/export.rs -o "$work/typing"
+rustc "${opts[@]}" checks/gpu-proof/export.rs -o "$work/device"
+"$work/typing" "$src" > "$out/GpuUnit.v"
+"$work/device" "$src" "$ptx" > "$out/Device.v"
+sed 's/x + y/y + x/' "$src" > "$work/reversed.vy"
+if "$work/device" "$work/reversed.vy" "$ptx" 2>"$out/source-mutant.log"; then exit 1; fi
+grep -q 'unsupported source' "$out/source-mutant.log"
+"$work/typing" checks/bah-157/gate.vy > "$out/GateUnit.v"
